@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "charged-kite-lm2sj",
+    "production": "charged-kite-lm2sj"
+  }
+}
