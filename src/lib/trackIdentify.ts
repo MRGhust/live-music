@@ -537,6 +537,9 @@ const ALLOWED_COVER_HOSTS = [
   'musicbrainz.org',
   'scdn.co',
   '126.net',
+  'googleusercontent.com',
+  'ggpht.com',
+  'ytimg.com',
 ];
 
 export function isTrustedCoverUrl(rawUrl: string): boolean {

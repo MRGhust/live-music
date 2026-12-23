@@ -144,7 +144,13 @@ export interface Translations {
   // Add Music Modal
   uploadTab: string;
   libraryTab: string;
+  ytmTab: string;
   urlTab: string;
+  ytmSearchPlaceholder: string;
+  ytmSearching: string;
+  ytmNoResults: string;
+  ytmImporting: string;
+  ytmHint: string;
   dropAudioHere: string;
   dropAudioHint: string;
   uploading: string;
@@ -300,8 +306,14 @@ const fa: Translations = {
   enterPasscode: 'رمز اتاق...',
   unlockRoom: 'ورود به اتاق',
   uploadTab: 'آپلود فایل',
-  libraryTab: 'کتابخانه سایت',
+  libraryTab: 'کتابخانه',
+  ytmTab: 'یوتوب موزیک',
   urlTab: 'لینک مستقیم',
+  ytmSearchPlaceholder: 'نام آهنگ یا خواننده در یوتوب موزیک...',
+  ytmSearching: 'در حال جستجو در یوتوب موزیک...',
+  ytmNoResults: 'نتیجه‌ای پیدا نشد. عبارت دیگری را امتحان کنید.',
+  ytmImporting: 'در حال دریافت روی سرور...',
+  ytmHint: 'آهنگ ابتدا روی سرور سایت ذخیره می‌شود و سپس برای همه به‌صورت همزمان پخش می‌گردد.',
   dropAudioHere: 'فایل‌های موزیک را اینجا رها کنید یا کلیک کنید',
   dropAudioHint: 'پشتیبانی از MP3, FLAC, M4A, WAV, OGG تا ۱۰۰ مگابایت — شناسایی خودکار نام، کاور و متن',
   uploading: 'در حال آپلود، شناسایی آهنگ و جستجوی متن...',
@@ -339,6 +351,11 @@ const fa: Translations = {
     QUEUE_EMPTY: 'ابتدا یک آهنگ به صف اضافه کنید.',
     UPLOAD_FAILED: 'آپلود فایل ناموفق بود.',
     IMPORT_FAILED: 'دریافت فایل از لینک ناموفق بود.',
+    INVALID_VIDEO_ID: 'شناسه ویدیو یوتوب نامعتبر است.',
+    YTM_SEARCH_FAILED: 'جستجو در یوتوب موزیک ناموفق بود.',
+    YTM_DOWNLOAD_FAILED: 'دریافت فایل صوتی از یوتوب موزیک ناموفق بود.',
+    YTM_TIMEOUT: 'زمان دانلود از یوتوب موزیک به پایان رسید.',
+    YTM_BOT_CHECK: 'یوتوب دانلود مستقیم از IP سرور ابری را موقتاً محدود کرده (تأیید ربات). می‌توانید روی سرور شخصی/خانگی اجرا کنید، متغیر YOUTUBE_COOKIE را تنظیم کنید یا فایل آهنگ را مستقیم آپلود نمایید.',
     NETWORK_ERROR: 'خطا در ارتباط با سرور.',
   },
   systemEvents: {
@@ -485,9 +502,15 @@ const en: Translations = {
   passcodePromptDesc: 'Enter the room passcode to join this listening session.',
   enterPasscode: 'Passcode...',
   unlockRoom: 'Enter Room',
-  uploadTab: 'Upload File',
-  libraryTab: 'Site Library',
+  uploadTab: 'Upload',
+  libraryTab: 'Library',
+  ytmTab: 'YT Music',
   urlTab: 'Direct URL',
+  ytmSearchPlaceholder: 'Search song or artist on YouTube Music...',
+  ytmSearching: 'Searching YouTube Music...',
+  ytmNoResults: 'No results found. Try a different search.',
+  ytmImporting: 'Downloading to server...',
+  ytmHint: 'The track is downloaded to the server first, then streamed in sync to everyone.',
   dropAudioHere: 'Drop audio files here or click to browse',
   dropAudioHint: 'MP3, FLAC, M4A, WAV, OGG up to 100 MB — auto-identifies tags, cover & lyrics',
   uploading: 'Uploading, identifying track & fetching lyrics...',
@@ -525,6 +548,11 @@ const en: Translations = {
     QUEUE_EMPTY: 'Add a track to the queue first.',
     UPLOAD_FAILED: 'Upload failed.',
     IMPORT_FAILED: 'URL import failed.',
+    INVALID_VIDEO_ID: 'Invalid YouTube video ID.',
+    YTM_SEARCH_FAILED: 'YouTube Music search failed.',
+    YTM_DOWNLOAD_FAILED: 'Could not download audio from YouTube Music.',
+    YTM_TIMEOUT: 'YouTube Music download timed out.',
+    YTM_BOT_CHECK: 'YouTube is requiring bot verification for this cloud server IP. Set YOUTUBE_COOKIE on the server, self-host on a residential IP, or upload the audio file directly.',
     NETWORK_ERROR: 'Network error. Please try again.',
   },
   systemEvents: {

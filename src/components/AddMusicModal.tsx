@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Disc3,
   Link2,
   Loader2,
   Music,
@@ -19,6 +20,17 @@ import { isSyncedLrc } from '@/lib/lrc';
 import type { Track } from '@/lib/types';
 import { useAuth } from './AuthProvider';
 import { LyricsIcon } from './icons/BitChordIcons';
+
+interface YtMusicResult {
+  videoId: string;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  thumbnailUrl: string | null;
+}
+
+type ModalTab = 'upload' | 'library' | 'ytmusic' | 'url';
 
 function formatDuration(sec: number): string {
   if (!sec || !Number.isFinite(sec)) return '--:--';
@@ -39,11 +51,11 @@ export function AddMusicModal({
   roomCode?: string;
   onTrackAddedToRoom?: (track: Track, playNow: boolean) => Promise<void> | void;
   onTrackUploaded?: (track: Track) => void;
-  initialTab?: 'upload' | 'library' | 'url';
+  initialTab?: ModalTab;
 }) {
   const { t } = useLanguage();
   const { user } = useAuth();
-  const [tab, setTab] = useState<'upload' | 'library' | 'url'>(initialTab);
+  const [tab, setTab] = useState<ModalTab>(initialTab);
   const [dragOver, setDragOver] = useState(false);
   const [playNow, setPlayNow] = useState(true);
   const [overrideTitle, setOverrideTitle] = useState('');
@@ -60,6 +72,13 @@ export function AddMusicModal({
   const [loadingLib, setLoadingLib] = useState(false);
   const [query, setQuery] = useState('');
   const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
+
+  // YouTube Music tab
+  const [ytmQuery, setYtmQuery] = useState('');
+  const [ytmResults, setYtmResults] = useState<YtMusicResult[]>([]);
+  const [ytmSearching, setYtmSearching] = useState(false);
+  const [ytmSearched, setYtmSearched] = useState(false);
+  const [ytmImportingId, setYtmImportingId] = useState<string | null>(null);
 
   // URL import tab
   const [urlInput, setUrlInput] = useState('');
@@ -106,6 +125,8 @@ export function AddMusicModal({
   }, [query, tab, open, fetchLibrary]);
 
   if (!open) return null;
+
+  const isBusy = uploading || importing || ytmImportingId !== null;
 
   const uploadFiles = async (files: FileList | File[]) => {
     const list = Array.from(files);
@@ -186,6 +207,72 @@ export function AddMusicModal({
     }
   };
 
+  const handleYtmSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = ytmQuery.trim();
+    if (!q) return;
+    setYtmSearching(true);
+    setYtmSearched(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/ytmusic/search?q=${encodeURIComponent(q)}`, {
+        cache: 'no-store',
+      });
+      const data = (await res.json()) as { results?: YtMusicResult[]; error?: string };
+      if (!res.ok) {
+        setErrorMsg(t.errors[data.error ?? 'YTM_SEARCH_FAILED'] ?? t.errors.YTM_SEARCH_FAILED);
+        setYtmResults([]);
+        return;
+      }
+      setYtmResults(data.results ?? []);
+    } catch {
+      setErrorMsg(t.errors.NETWORK_ERROR);
+    } finally {
+      setYtmSearching(false);
+    }
+  };
+
+  const handleYtmImport = async (item: YtMusicResult, shouldPlayNow: boolean) => {
+    if (ytmImportingId) return;
+    setYtmImportingId(item.videoId);
+    setErrorMsg(null);
+    setUploadStatus(null);
+    setLastUploadedTrack(null);
+
+    try {
+      const res = await fetch('/api/ytmusic/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          videoId: item.videoId,
+          title: item.title,
+          artist: item.artist,
+          album: item.album,
+          thumbnailUrl: item.thumbnailUrl,
+          roomCode: roomCode || undefined,
+          playNow: Boolean(roomCode && shouldPlayNow),
+        }),
+      });
+      const data = (await res.json()) as { track?: Track; error?: string };
+      if (!res.ok || !data.track) {
+        const errCode = data.error ?? 'YTM_DOWNLOAD_FAILED';
+        setErrorMsg(t.errors[errCode] ?? t.errors.YTM_DOWNLOAD_FAILED);
+        return;
+      }
+      onTrackUploaded?.(data.track);
+      setTracks((prev) => [data.track!, ...prev]);
+      setLastUploadedTrack(data.track);
+      setUploadStatus(t.uploadSuccess);
+      if (roomCode && shouldPlayNow) {
+        setTimeout(() => onClose(), 800);
+      }
+    } catch {
+      setErrorMsg(t.errors.NETWORK_ERROR);
+    } finally {
+      setYtmImportingId(null);
+    }
+  };
+
   const handleImportUrl = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!urlInput.trim()) return;
@@ -251,7 +338,7 @@ export function AddMusicModal({
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/[0.74] p-0 backdrop-blur-md sm:items-center sm:p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !uploading && !importing) onClose();
+        if (e.target === e.currentTarget && !isBusy) onClose();
       }}
     >
       <div className="glass-modal flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl pb-safe sm:rounded-3xl sm:pb-0">
@@ -267,23 +354,38 @@ export function AddMusicModal({
           </button>
         </div>
 
-        {/* Segmented tabs */}
-        <div className="shrink-0 px-4 pt-3.5 sm:px-5 sm:pt-4">
-          <div className="grid grid-cols-3 rounded-2xl bg-white/[0.07] p-1 text-[11px] font-semibold sm:text-xs">
+        {/* Segmented tabs (4 tabs) */}
+        <div className="shrink-0 px-3 pt-3.5 sm:px-5 sm:pt-4">
+          <div className="grid grid-cols-4 gap-0.5 rounded-2xl bg-white/[0.07] p-1 text-[10px] font-semibold sm:text-xs">
             <button
               type="button"
               onClick={() => {
                 setTab('upload');
                 setErrorMsg(null);
               }}
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition-all ${
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 transition-all sm:gap-1.5 ${
                 tab === 'upload'
                   ? 'bg-white text-black shadow-sm'
                   : 'text-white/65 hover:text-white'
               }`}
             >
-              <Upload className="h-3.5 w-3.5" />
+              <Upload className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{t.uploadTab}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab('ytmusic');
+                setErrorMsg(null);
+              }}
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 transition-all sm:gap-1.5 ${
+                tab === 'ytmusic'
+                  ? 'bg-[#FA233B] text-white shadow-sm'
+                  : 'text-white/65 hover:text-white'
+              }`}
+            >
+              <Disc3 className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{t.ytmTab}</span>
             </button>
             <button
               type="button"
@@ -291,13 +393,13 @@ export function AddMusicModal({
                 setTab('library');
                 setErrorMsg(null);
               }}
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition-all ${
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 transition-all sm:gap-1.5 ${
                 tab === 'library'
                   ? 'bg-white text-black shadow-sm'
                   : 'text-white/65 hover:text-white'
               }`}
             >
-              <Music className="h-3.5 w-3.5" />
+              <Music className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{t.libraryTab}</span>
             </button>
             <button
@@ -306,13 +408,13 @@ export function AddMusicModal({
                 setTab('url');
                 setErrorMsg(null);
               }}
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition-all ${
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 transition-all sm:gap-1.5 ${
                 tab === 'url'
                   ? 'bg-white text-black shadow-sm'
                   : 'text-white/65 hover:text-white'
               }`}
             >
-              <Link2 className="h-3.5 w-3.5" />
+              <Link2 className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{t.urlTab}</span>
             </button>
           </div>
@@ -410,6 +512,127 @@ export function AddMusicModal({
                   />
                   <span>{t.playImmediately}</span>
                 </label>
+              )}
+            </div>
+          )}
+
+          {tab === 'ytmusic' && (
+            <div className="space-y-3.5">
+              <form onSubmit={handleYtmSearch} className="flex gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <Search className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-white/40" />
+                  <input
+                    type="text"
+                    value={ytmQuery}
+                    onChange={(e) => setYtmQuery(e.target.value)}
+                    placeholder={t.ytmSearchPlaceholder}
+                    className="w-full rounded-xl border border-white/[0.12] bg-white/[0.06] py-2.5 ps-10 pe-3.5 text-sm text-white placeholder-white/35 focus:border-[#FA586A] focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={ytmSearching || !ytmQuery.trim()}
+                  className="flex shrink-0 items-center gap-1.5 rounded-xl bg-[#FA233B] px-4 py-2 text-xs font-bold text-white shadow-lg shadow-[#FA233B]/25 transition-colors hover:bg-[#ff3b52] disabled:opacity-50"
+                >
+                  {ytmSearching && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>{t.lyricsSearchBtn}</span>
+                </button>
+              </form>
+
+              <p className="text-[11px] leading-relaxed text-white/45">{t.ytmHint}</p>
+
+              {ytmSearching ? (
+                <div className="flex flex-col items-center justify-center gap-2 py-12 text-xs text-white/60">
+                  <Loader2 className="h-6 w-6 animate-spin text-[#FA586A]" />
+                  <span>{t.ytmSearching}</span>
+                </div>
+              ) : ytmResults.length === 0 ? (
+                <div className="py-10 text-center">
+                  <Disc3 className="mx-auto mb-2.5 h-9 w-9 text-white/20" />
+                  <p className="text-xs text-white/50">
+                    {ytmSearched ? t.ytmNoResults : t.ytmSearchPlaceholder}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {ytmResults.map((item) => {
+                    const isImportingThis = ytmImportingId === item.videoId;
+                    return (
+                      <div
+                        key={item.videoId}
+                        className="flex items-center gap-3 rounded-xl bg-white/[0.04] p-2.5 transition-colors hover:bg-white/[0.08]"
+                      >
+                        <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-white/10">
+                          {item.thumbnailUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={item.thumbnailUrl}
+                              alt={item.title}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#FA233B]/45 to-[#16161C] text-white/80">
+                              <Disc3 className="h-5 w-5" />
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-white">
+                            {item.title}
+                          </p>
+                          <div className="flex items-center gap-1.5 text-xs text-white/55">
+                            <span className="truncate">
+                              {item.artist}
+                              {item.album ? ` • ${item.album}` : ''}
+                            </span>
+                            {item.duration > 0 && (
+                              <span className="media-ltr shrink-0 tabular-nums text-white/40">
+                                {formatDuration(item.duration)}
+                              </span>
+                            )}
+                          </div>
+                          {isImportingThis && (
+                            <p className="mt-0.5 text-[10px] font-medium text-[#FA586A]">
+                              {t.ytmImporting}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {roomCode && (
+                            <button
+                              type="button"
+                              disabled={ytmImportingId !== null}
+                              onClick={() => void handleYtmImport(item, true)}
+                              title={t.playNow}
+                              className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-black transition-transform hover:scale-105 disabled:opacity-50"
+                            >
+                              {isImportingThis ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Play className="h-3.5 w-3.5 fill-current" />
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={ytmImportingId !== null}
+                            onClick={() => void handleYtmImport(item, false)}
+                            title={t.addToQueue}
+                            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/85 transition-colors hover:bg-white/20 disabled:opacity-50"
+                          >
+                            {isImportingThis && !roomCode ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Plus className="h-4 w-4" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}
@@ -592,7 +815,7 @@ export function AddMusicModal({
           )}
 
           {errorMsg && (
-            <div className="mt-4 rounded-xl border border-[#FF453A]/35 bg-[#FF453A]/15 px-3.5 py-2.5 text-xs text-[#FFB4AE]">
+            <div className="mt-4 rounded-xl border border-[#FF453A]/35 bg-[#FF453A]/15 px-3.5 py-2.5 text-xs leading-relaxed text-[#FFB4AE]">
               {errorMsg}
             </div>
           )}
