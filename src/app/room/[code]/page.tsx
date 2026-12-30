@@ -18,8 +18,8 @@ export default function RoomPage({
   if (loading) {
     return (
       <div className="relative flex min-h-screen items-center justify-center">
-        <AmbientBackdrop seed={code} />
-        <Loader2 className="h-8 w-8 animate-spin text-[#FA586A]" />
+        <AmbientBackdrop roomStage seed={code} />
+        <Loader2 className="h-7 w-7 animate-spin text-[var(--accent)]" />
       </div>
     );
   }
@@ -27,7 +27,7 @@ export default function RoomPage({
   if (!user) {
     return (
       <div className="relative flex min-h-screen items-center justify-center p-4">
-        <AmbientBackdrop seed={code} />
+        <AmbientBackdrop roomStage seed={code} />
         <AuthCard initialMode="register" />
       </div>
     );

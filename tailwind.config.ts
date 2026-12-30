@@ -10,30 +10,25 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        key: {
-          DEFAULT: '#FA586A',
-          bg: '#FA233B',
-          hover: '#FF5F7A',
-          pressed: '#FF4661',
-          selection: '#C11B2E',
-        },
-        surface: {
-          base: '#0B0B0D',
-          elevated: '#161618',
-          card: '#1C1C1E',
-          panel: '#262628',
+        accent: {
+          DEFAULT: 'var(--accent)',
+          fill: 'var(--accent-fill)',
+          hover: 'var(--accent-fill-hover)',
+          soft: 'var(--accent-soft)',
         },
       },
       fontFamily: {
         sans: ['var(--font-app)', 'system-ui', '-apple-system', 'sans-serif'],
-        fa: ['var(--font-vazirmatn)', 'var(--font-dm-sans)', 'system-ui', 'sans-serif'],
-        en: ['var(--font-dm-sans)', 'var(--font-vazirmatn)', 'system-ui', 'sans-serif'],
+        fa: ['var(--font-vazirmatn)', 'var(--font-latin)', 'system-ui', 'sans-serif'],
+        en: ['var(--font-latin)', 'var(--font-vazirmatn)', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-mono)', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
       borderRadius: {
-        'art-sm': '6px',
-        'art-md': '10px',
+        sleeve: '16px',
+        'art-sm': '8px',
+        'art-md': '12px',
         'art-lg': '16px',
-        'art-xl': '22px',
+        sheet: '24px',
       },
     },
   },

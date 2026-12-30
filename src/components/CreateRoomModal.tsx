@@ -4,6 +4,8 @@ import React, { useState } from 'react';
 import { Crown, Globe, Loader2, Lock, Users, X } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n';
 import type { RoomControlMode, RoomSnapshot } from '@/lib/types';
+import { LiquidGlass } from './LiquidGlass';
+import { SlidingTabs } from './SlidingTabs';
 
 export function CreateRoomModal({
   open,
@@ -63,72 +65,97 @@ export function CreateRoomModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/[0.74] p-0 backdrop-blur-md sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--bg-scrim)] p-2 sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="glass-modal relative max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl p-5 pb-safe sm:rounded-3xl sm:p-6">
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute top-4 end-4 flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/70 transition-colors hover:bg-white/20 hover:text-white"
-        >
-          <X className="h-4 w-4" />
-        </button>
+      <LiquidGlass
+        radius={24}
+        bevel={18}
+        strength={20}
+        frost={14}
+        strong
+        className="animate-sheet-enter max-h-[92dvh] w-full max-w-lg overflow-y-auto p-5 pb-safe sm:p-6"
+      >
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <h3 className="text-lg font-bold text-[var(--ink-primary)]">{t.createRoom}</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.cancel}
+            className="pressable -m-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+          >
+            <X className="h-5 w-5" strokeWidth={1.75} />
+          </button>
+        </div>
 
-        <h3 className="text-lg font-bold text-white">{t.createRoom}</h3>
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-white/75">
+            <label
+              htmlFor="create-room-name"
+              className="mb-1.5 block text-xs font-semibold text-[var(--ink-secondary)]"
+            >
               {t.roomName}
             </label>
             <input
+              id="create-room-name"
               type="text"
               required
               maxLength={60}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={t.roomNamePlaceholder}
-              className="w-full rounded-xl border border-white/[0.12] bg-white/[0.06] px-3.5 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#FA586A] focus:outline-none"
+              className="h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-white/75">
+            <label
+              htmlFor="create-room-desc"
+              className="mb-1.5 block text-xs font-semibold text-[var(--ink-secondary)]"
+            >
               {t.roomDesc}
             </label>
             <input
+              id="create-room-desc"
               type="text"
               maxLength={200}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={t.roomDescPlaceholder}
-              className="w-full rounded-xl border border-white/[0.12] bg-white/[0.06] px-3.5 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#FA586A] focus:outline-none"
+              className="h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
             />
           </div>
 
           {/* Control mode */}
           <div>
-            <label className="mb-2 block text-xs font-medium text-white/75">
+            <span className="mb-2 block text-xs font-semibold text-[var(--ink-secondary)]">
               {t.controlMode}
-            </label>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            </span>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => setControlMode('collaborative')}
-                className={`flex flex-col items-start rounded-2xl border p-3.5 text-start transition-all ${
+                aria-pressed={controlMode === 'collaborative'}
+                className={`pressable flex flex-col items-start rounded-[14px] border p-3.5 text-start ${
                   controlMode === 'collaborative'
-                    ? 'border-[#FA586A] bg-[#FA586A]/[0.14]'
-                    : 'border-white/10 bg-white/[0.04] hover:border-white/20'
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)]'
                 }`}
               >
-                <div className="flex items-center gap-2 text-xs font-bold text-white">
-                  <Users className="h-4 w-4 text-[#FA586A]" />
+                <div className="flex items-center gap-2 text-xs font-bold text-[var(--ink-primary)]">
+                  <Users
+                    className={`h-4 w-4 ${
+                      controlMode === 'collaborative'
+                        ? 'text-[var(--accent)]'
+                        : 'text-[var(--ink-secondary)]'
+                    }`}
+                    strokeWidth={1.75}
+                  />
                   <span>{t.collaborative}</span>
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-white/55">
+                <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--ink-secondary)]">
                   {t.collaborativeDesc}
                 </p>
               </button>
@@ -136,17 +163,25 @@ export function CreateRoomModal({
               <button
                 type="button"
                 onClick={() => setControlMode('host_only')}
-                className={`flex flex-col items-start rounded-2xl border p-3.5 text-start transition-all ${
+                aria-pressed={controlMode === 'host_only'}
+                className={`pressable flex flex-col items-start rounded-[14px] border p-3.5 text-start ${
                   controlMode === 'host_only'
-                    ? 'border-[#FA586A] bg-[#FA586A]/[0.14]'
-                    : 'border-white/10 bg-white/[0.04] hover:border-white/20'
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)]'
                 }`}
               >
-                <div className="flex items-center gap-2 text-xs font-bold text-white">
-                  <Crown className="h-4 w-4 text-[#FFD60A]" />
+                <div className="flex items-center gap-2 text-xs font-bold text-[var(--ink-primary)]">
+                  <Crown
+                    className={`h-4 w-4 ${
+                      controlMode === 'host_only'
+                        ? 'text-[var(--accent)]'
+                        : 'text-[var(--ink-secondary)]'
+                    }`}
+                    strokeWidth={1.75}
+                  />
                   <span>{t.hostOnly}</span>
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-white/55">
+                <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--ink-secondary)]">
                   {t.hostOnlyDesc}
                 </p>
               </button>
@@ -155,54 +190,60 @@ export function CreateRoomModal({
 
           {/* Visibility */}
           <div>
-            <label className="mb-2 block text-xs font-medium text-white/75">
+            <span className="mb-2 block text-xs font-semibold text-[var(--ink-secondary)]">
               {t.visibility}
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setIsPublic(true)}
-                className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-semibold transition-all ${
-                  isPublic
-                    ? 'border-white bg-white text-black'
-                    : 'border-white/[0.12] bg-white/[0.04] text-white/70 hover:bg-white/[0.08]'
-                }`}
-              >
-                <Globe className="h-3.5 w-3.5" />
-                <span>{t.publicVisibility.split('(')[0].trim()}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsPublic(false)}
-                className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-semibold transition-all ${
-                  !isPublic
-                    ? 'border-white bg-white text-black'
-                    : 'border-white/[0.12] bg-white/[0.04] text-white/70 hover:bg-white/[0.08]'
-                }`}
-              >
-                <Lock className="h-3.5 w-3.5" />
-                <span>{t.privateVisibility.split('(')[0].trim()}</span>
-              </button>
-            </div>
+            </span>
+            <SlidingTabs
+              ariaLabel={t.visibility}
+              value={isPublic ? 'public' : 'private'}
+              onChange={(next) => setIsPublic(next === 'public')}
+              options={[
+                {
+                  value: 'public',
+                  label: (
+                    <>
+                      <Globe className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                      <span>{t.publicVisibility.split('(')[0].trim()}</span>
+                    </>
+                  ),
+                },
+                {
+                  value: 'private',
+                  label: (
+                    <>
+                      <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                      <span>{t.privateVisibility.split('(')[0].trim()}</span>
+                    </>
+                  ),
+                },
+              ]}
+            />
           </div>
 
           {/* Optional passcode */}
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-white/75">
+            <label
+              htmlFor="create-room-passcode"
+              className="mb-1.5 block text-xs font-semibold text-[var(--ink-secondary)]"
+            >
               {t.roomPasscode}
             </label>
             <input
+              id="create-room-passcode"
               type="text"
               dir="ltr"
               value={passcode}
               onChange={(e) => setPasscode(e.target.value)}
               placeholder={t.roomPasscodePlaceholder}
-              className="w-full rounded-xl border border-white/[0.12] bg-white/[0.06] px-3.5 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#FA586A] focus:outline-none"
+              className="h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
             />
           </div>
 
           {errorMsg && (
-            <div className="rounded-xl border border-[#FF453A]/35 bg-[#FF453A]/15 px-3.5 py-2.5 text-xs text-[#FFB4AE]">
+            <div
+              role="alert"
+              className="rounded-[12px] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent)]"
+            >
               {errorMsg}
             </div>
           )}
@@ -211,21 +252,21 @@ export function CreateRoomModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl bg-white/[0.08] px-4 py-2.5 text-xs font-semibold text-white/80 hover:bg-white/[0.14]"
+              className="pressable h-11 rounded-full border border-[var(--hairline-strong)] px-5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
             >
               {t.cancel}
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="flex items-center gap-2 rounded-xl bg-[#FA233B] px-5 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#FA233B]/30 hover:bg-[#ff3b52] disabled:opacity-60"
+              className="pressable flex h-11 items-center gap-2 rounded-full bg-[var(--accent-fill)] px-6 text-xs font-semibold text-white hover:bg-[var(--accent-fill-hover)] disabled:opacity-55"
             >
               {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>{t.create}</span>
             </button>
           </div>
         </form>
-      </div>
+      </LiquidGlass>
     </div>
   );
 }

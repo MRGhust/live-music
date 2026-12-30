@@ -23,6 +23,10 @@ export interface Translations {
   authRequiredTitle: string;
   authRequiredDesc: string;
   profile: string;
+  themeLight: string;
+  themeDark: string;
+  toggleTheme: string;
+  retry: string;
   // Lobby
   heroTitle: string;
   heroSubtitle: string;
@@ -193,6 +197,10 @@ const fa: Translations = {
   authRequiredTitle: 'ورود به لایو میوزیک',
   authRequiredDesc: 'برای ساخت اتاق، پخش همزمان موزیک و چت با دوستان وارد حساب خود شوید یا یک حساب رایگان بسازید.',
   profile: 'پروفایل',
+  themeLight: 'روشن',
+  themeDark: 'تیره',
+  toggleTheme: 'تغییر پوسته',
+  retry: 'تلاش مجدد',
   heroTitle: 'موسیقی را همزمان با دوستان بشنوید',
   heroSubtitle: 'پخش فوق‌العاده همزمان و کم‌تاخیر موسیقی با تشخیص هوشمند آهنگ، متن هماهنگ پیشرفته و چت زنده در اتاق‌های اختصاصی.',
   createRoom: 'ساخت اتاق جدید',
@@ -390,6 +398,10 @@ const en: Translations = {
   authRequiredTitle: 'Welcome to Live Music',
   authRequiredDesc: 'Sign in or create a free account to host rooms, sync playback, and chat live with friends.',
   profile: 'Profile',
+  themeLight: 'Light',
+  themeDark: 'Dark',
+  toggleTheme: 'Switch theme',
+  retry: 'Retry',
   heroTitle: 'Listen together, perfectly in sync',
   heroSubtitle: 'Ultra-synced live listening rooms with smart track recognition, studio-grade synced lyrics, and real-time chat.',
   createRoom: 'Create Room',

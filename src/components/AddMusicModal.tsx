@@ -20,6 +20,8 @@ import { isSyncedLrc } from '@/lib/lrc';
 import type { Track } from '@/lib/types';
 import { useAuth } from './AuthProvider';
 import { LyricsIcon } from './icons/BitChordIcons';
+import { LiquidGlass } from './LiquidGlass';
+import { SlidingTabs } from './SlidingTabs';
 
 interface YtMusicResult {
   videoId: string;
@@ -336,95 +338,99 @@ export function AddMusicModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/[0.74] p-0 backdrop-blur-md sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--bg-scrim)] p-2 sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isBusy) onClose();
       }}
     >
-      <div className="glass-modal flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl pb-safe sm:rounded-3xl sm:pb-0">
+      <LiquidGlass
+        radius={24}
+        bevel={18}
+        strength={20}
+        frost={14}
+        strong
+        className="animate-sheet-enter flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden pb-safe sm:pb-0"
+      >
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-white/[0.09] px-5 py-4">
-          <h3 className="text-base font-bold text-white">{t.addMusicBtn}</h3>
+        <div className="flex shrink-0 items-center justify-between border-b border-[var(--hairline)] px-5 py-3.5">
+          <h3 className="text-base font-bold text-[var(--ink-primary)]">
+            {t.addMusicBtn}
+          </h3>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/70 transition-colors hover:bg-white/20 hover:text-white"
+            aria-label={t.cancel}
+            className="pressable -m-1 flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" strokeWidth={1.75} />
           </button>
         </div>
 
-        {/* Segmented tabs (4 tabs) */}
+        {/* Liquid sliding 4-tab bar */}
         <div className="shrink-0 px-3 pt-3.5 sm:px-5 sm:pt-4">
-          <div className="grid grid-cols-4 gap-0.5 rounded-2xl bg-white/[0.07] p-1 text-[10px] font-semibold sm:text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setTab('upload');
-                setErrorMsg(null);
-              }}
-              className={`flex items-center justify-center gap-1 rounded-xl py-2 transition-all sm:gap-1.5 ${
-                tab === 'upload'
-                  ? 'bg-white text-black shadow-sm'
-                  : 'text-white/65 hover:text-white'
-              }`}
-            >
-              <Upload className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{t.uploadTab}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('ytmusic');
-                setErrorMsg(null);
-              }}
-              className={`flex items-center justify-center gap-1 rounded-xl py-2 transition-all sm:gap-1.5 ${
-                tab === 'ytmusic'
-                  ? 'bg-[#FA233B] text-white shadow-sm'
-                  : 'text-white/65 hover:text-white'
-              }`}
-            >
-              <Disc3 className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{t.ytmTab}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('library');
-                setErrorMsg(null);
-              }}
-              className={`flex items-center justify-center gap-1 rounded-xl py-2 transition-all sm:gap-1.5 ${
-                tab === 'library'
-                  ? 'bg-white text-black shadow-sm'
-                  : 'text-white/65 hover:text-white'
-              }`}
-            >
-              <Music className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{t.libraryTab}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('url');
-                setErrorMsg(null);
-              }}
-              className={`flex items-center justify-center gap-1 rounded-xl py-2 transition-all sm:gap-1.5 ${
-                tab === 'url'
-                  ? 'bg-white text-black shadow-sm'
-                  : 'text-white/65 hover:text-white'
-              }`}
-            >
-              <Link2 className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{t.urlTab}</span>
-            </button>
-          </div>
+          <SlidingTabs
+            ariaLabel={t.addMusicBtn}
+            value={tab}
+            compact
+            onChange={(next) => {
+              setTab(next);
+              setErrorMsg(null);
+            }}
+            options={[
+              {
+                value: 'upload',
+                label: (
+                  <>
+                    <Upload className="hidden h-3.5 w-3.5 shrink-0 sm:block" strokeWidth={1.75} />
+                    <span className="truncate">{t.uploadTab}</span>
+                  </>
+                ),
+              },
+              {
+                value: 'ytmusic',
+                label: (
+                  <>
+                    <Disc3 className="hidden h-3.5 w-3.5 shrink-0 sm:block" strokeWidth={1.75} />
+                    <span className="truncate">{t.ytmTab}</span>
+                  </>
+                ),
+              },
+              {
+                value: 'library',
+                label: (
+                  <>
+                    <Music className="hidden h-3.5 w-3.5 shrink-0 sm:block" strokeWidth={1.75} />
+                    <span className="truncate">{t.libraryTab}</span>
+                  </>
+                ),
+              },
+              {
+                value: 'url',
+                label: (
+                  <>
+                    <Link2 className="hidden h-3.5 w-3.5 shrink-0 sm:block" strokeWidth={1.75} />
+                    <span className="truncate">{t.urlTab}</span>
+                  </>
+                ),
+              },
+            ]}
+          />
         </div>
 
         {/* Body */}
         <div className="soft-scroll flex-1 overflow-y-auto p-4 sm:p-5">
           {tab === 'upload' && (
             <div className="space-y-4">
+              {/* Clean dashed dropzone — zero rounded-square icon tile above heading */}
               <div
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if ((e.key === 'Enter' || e.key === ' ') && !uploading) {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
                 onDragOver={(e) => {
                   e.preventDefault();
                   setDragOver(true);
@@ -438,27 +444,29 @@ export function AddMusicModal({
                   }
                 }}
                 onClick={() => !uploading && fileInputRef.current?.click()}
-                className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-8 text-center transition-all sm:px-6 sm:py-10 ${
+                className={`pressable flex cursor-pointer flex-col items-start justify-center rounded-[16px] border border-dashed px-5 py-7 text-start transition-colors sm:py-9 ${
                   dragOver
-                    ? 'border-[#FA586A] bg-[#FA586A]/10'
-                    : 'border-white/[0.18] bg-white/[0.03] hover:border-white/35 hover:bg-white/[0.06]'
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--hairline-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)]'
                 }`}
               >
-                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FA233B]/20 text-[#FA586A]">
+                <div className="flex items-center gap-2.5 text-[var(--ink-primary)]">
                   {uploading ? (
-                    <Loader2 className="h-6 w-6 animate-spin" />
+                    <Loader2 className="h-5 w-5 animate-spin text-[var(--accent)]" />
                   ) : (
-                    <Upload className="h-6 w-6" />
+                    <Upload className="h-5 w-5 text-[var(--accent)]" strokeWidth={1.75} />
                   )}
+                  <p className="text-sm font-semibold">
+                    {uploading ? `${t.uploading} (${uploadProgress}%)` : t.dropAudioHere}
+                  </p>
                 </div>
-                <p className="text-sm font-semibold text-white">
-                  {uploading ? `${t.uploading} (${uploadProgress}%)` : t.dropAudioHere}
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
+                  {t.dropAudioHint}
                 </p>
-                <p className="mt-1.5 text-xs text-white/50">{t.dropAudioHint}</p>
                 {uploading && (
-                  <div className="mt-4 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
+                  <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-[var(--hairline)]">
                     <div
-                      className="h-full rounded-full bg-[#FA586A] transition-all duration-200"
+                      className="h-full rounded-full bg-[var(--accent-fill)] transition-[width] duration-200"
                       style={{ width: `${uploadProgress}%` }}
                     />
                   </div>
@@ -478,37 +486,37 @@ export function AddMusicModal({
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <input
                   type="text"
                   value={overrideTitle}
                   onChange={(e) => setOverrideTitle(e.target.value)}
                   placeholder={t.trackTitleOptional}
-                  className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2.5 text-xs text-white placeholder-white/35 focus:border-[#FA586A] focus:outline-none"
+                  className="h-11 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <input
                   type="text"
                   value={overrideArtist}
                   onChange={(e) => setOverrideArtist(e.target.value)}
                   placeholder={t.artistOptional}
-                  className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2.5 text-xs text-white placeholder-white/35 focus:border-[#FA586A] focus:outline-none"
+                  className="h-11 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <input
                   type="text"
                   value={overrideAlbum}
                   onChange={(e) => setOverrideAlbum(e.target.value)}
                   placeholder={t.albumOptional}
-                  className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2.5 text-xs text-white placeholder-white/35 focus:border-[#FA586A] focus:outline-none"
+                  className="h-11 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
 
               {roomCode && (
-                <label className="flex cursor-pointer items-center gap-2.5 text-xs text-white/75">
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-xs font-medium text-[var(--ink-secondary)]">
                   <input
                     type="checkbox"
                     checked={playNow}
                     onChange={(e) => setPlayNow(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[#FA233B]"
+                    className="h-4 w-4 rounded accent-[var(--accent-fill)]"
                   />
                   <span>{t.playImmediately}</span>
                 </label>
@@ -520,49 +528,51 @@ export function AddMusicModal({
             <div className="space-y-3.5">
               <form onSubmit={handleYtmSearch} className="flex gap-2">
                 <div className="relative min-w-0 flex-1">
-                  <Search className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-white/40" />
+                  <Search
+                    className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--ink-tertiary)]"
+                    strokeWidth={1.75}
+                  />
                   <input
                     type="text"
                     value={ytmQuery}
                     onChange={(e) => setYtmQuery(e.target.value)}
                     placeholder={t.ytmSearchPlaceholder}
-                    className="w-full rounded-xl border border-white/[0.12] bg-white/[0.06] py-2.5 ps-10 pe-3.5 text-sm text-white placeholder-white/35 focus:border-[#FA586A] focus:outline-none"
+                    className="h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] ps-10 pe-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={ytmSearching || !ytmQuery.trim()}
-                  className="flex shrink-0 items-center gap-1.5 rounded-xl bg-[#FA233B] px-4 py-2 text-xs font-bold text-white shadow-lg shadow-[#FA233B]/25 transition-colors hover:bg-[#ff3b52] disabled:opacity-50"
+                  className="pressable flex h-11 shrink-0 items-center gap-1.5 rounded-[12px] bg-[var(--accent-fill)] px-5 text-xs font-semibold text-white hover:bg-[var(--accent-fill-hover)] disabled:opacity-45"
                 >
                   {ytmSearching && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   <span>{t.lyricsSearchBtn}</span>
                 </button>
               </form>
 
-              <p className="text-[11px] leading-relaxed text-white/45">{t.ytmHint}</p>
+              <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">{t.ytmHint}</p>
 
               {ytmSearching ? (
-                <div className="flex flex-col items-center justify-center gap-2 py-12 text-xs text-white/60">
-                  <Loader2 className="h-6 w-6 animate-spin text-[#FA586A]" />
+                <div className="flex items-center justify-center gap-2 py-12 text-xs text-[var(--ink-secondary)]">
+                  <Loader2 className="h-5 w-5 animate-spin text-[var(--accent)]" />
                   <span>{t.ytmSearching}</span>
                 </div>
               ) : ytmResults.length === 0 ? (
-                <div className="py-10 text-center">
-                  <Disc3 className="mx-auto mb-2.5 h-9 w-9 text-white/20" />
-                  <p className="text-xs text-white/50">
+                <div className="border-y border-[var(--hairline)] py-10 text-center">
+                  <p className="text-xs text-[var(--ink-secondary)]">
                     {ytmSearched ? t.ytmNoResults : t.ytmSearchPlaceholder}
                   </p>
                 </div>
               ) : (
-                <div className="space-y-1.5">
+                <div className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
                   {ytmResults.map((item) => {
                     const isImportingThis = ytmImportingId === item.videoId;
                     return (
                       <div
                         key={item.videoId}
-                        className="flex items-center gap-3 rounded-xl bg-white/[0.04] p-2.5 transition-colors hover:bg-white/[0.08]"
+                        className="flex min-h-[68px] items-center gap-3 py-2"
                       >
-                        <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-white/10">
+                        <div className="h-11 w-11 shrink-0 overflow-hidden rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-subtle)]">
                           {item.thumbnailUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
@@ -571,47 +581,48 @@ export function AddMusicModal({
                               className="h-full w-full object-cover"
                             />
                           ) : (
-                            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#FA233B]/45 to-[#16161C] text-white/80">
-                              <Disc3 className="h-5 w-5" />
+                            <div className="flex h-full w-full items-center justify-center text-[var(--ink-tertiary)]">
+                              <Disc3 className="h-4 w-4" strokeWidth={1.75} />
                             </div>
                           )}
                         </div>
 
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-white">
+                          <p className="truncate text-sm font-semibold text-[var(--ink-primary)]">
                             {item.title}
                           </p>
-                          <div className="flex items-center gap-1.5 text-xs text-white/55">
+                          <div className="flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
                             <span className="truncate">
                               {item.artist}
-                              {item.album ? ` • ${item.album}` : ''}
+                              {item.album ? ` · ${item.album}` : ''}
                             </span>
                             {item.duration > 0 && (
-                              <span className="media-ltr shrink-0 tabular-nums text-white/40">
+                              <span className="mono-ltr shrink-0 text-[var(--ink-tertiary)]">
                                 {formatDuration(item.duration)}
                               </span>
                             )}
                           </div>
                           {isImportingThis && (
-                            <p className="mt-0.5 text-[10px] font-medium text-[#FA586A]">
+                            <p className="mt-0.5 text-[11px] font-medium text-[var(--accent)]">
                               {t.ytmImporting}
                             </p>
                           )}
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-1">
                           {roomCode && (
                             <button
                               type="button"
                               disabled={ytmImportingId !== null}
                               onClick={() => void handleYtmImport(item, true)}
+                              aria-label={t.playNow}
                               title={t.playNow}
-                              className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-black transition-transform hover:scale-105 disabled:opacity-50"
+                              className="pressable flex h-11 w-11 items-center justify-center rounded-full bg-[var(--ink-primary)] text-[var(--bg-canvas)] disabled:opacity-45"
                             >
                               {isImportingThis ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                <Loader2 className="h-4 w-4 animate-spin" />
                               ) : (
-                                <Play className="h-3.5 w-3.5 fill-current" />
+                                <Play className="h-4 w-4 fill-current" />
                               )}
                             </button>
                           )}
@@ -619,13 +630,14 @@ export function AddMusicModal({
                             type="button"
                             disabled={ytmImportingId !== null}
                             onClick={() => void handleYtmImport(item, false)}
+                            aria-label={t.addToQueue}
                             title={t.addToQueue}
-                            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/85 transition-colors hover:bg-white/20 disabled:opacity-50"
+                            className="pressable flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-45"
                           >
                             {isImportingThis && !roomCode ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <Loader2 className="h-4 w-4 animate-spin" />
                             ) : (
-                              <Plus className="h-4 w-4" />
+                              <Plus className="h-4 w-4" strokeWidth={1.75} />
                             )}
                           </button>
                         </div>
@@ -640,37 +652,41 @@ export function AddMusicModal({
           {tab === 'library' && (
             <div className="space-y-3">
               <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-white/40" />
+                <Search
+                  className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--ink-tertiary)]"
+                  strokeWidth={1.75}
+                />
                 <input
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t.searchLibrary}
-                  className="w-full rounded-xl border border-white/[0.12] bg-white/[0.06] py-2.5 ps-10 pe-3.5 text-sm text-white placeholder-white/35 focus:border-[#FA586A] focus:outline-none"
+                  className="h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] ps-10 pe-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
 
               {loadingLib ? (
-                <div className="flex items-center justify-center py-12 text-white/50">
-                  <Loader2 className="h-6 w-6 animate-spin" />
+                <div className="flex items-center justify-center py-12 text-[var(--ink-tertiary)]">
+                  <Loader2 className="h-5 w-5 animate-spin text-[var(--accent)]" />
                 </div>
               ) : tracks.length === 0 ? (
-                <div className="py-12 text-center">
-                  <Music className="mx-auto mb-2.5 h-8 w-8 text-white/25" />
-                  <p className="text-sm font-medium text-white/70">{t.noTracksYet}</p>
-                  <p className="mt-1 text-xs text-white/45">{t.noTracksDesc}</p>
+                <div className="border-y border-[var(--hairline)] py-10 text-center">
+                  <p className="text-sm font-semibold text-[var(--ink-primary)]">
+                    {t.noTracksYet}
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--ink-secondary)]">{t.noTracksDesc}</p>
                 </div>
               ) : (
-                <div className="space-y-1.5">
+                <div className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
                   {tracks.map((track) => {
                     const isAdded = addedIds.has(track.id);
                     const hasSynced = isSyncedLrc(track.lrcLyrics);
                     return (
                       <div
                         key={track.id}
-                        className="flex items-center gap-3 rounded-xl bg-white/[0.04] p-2.5 transition-colors hover:bg-white/[0.08]"
+                        className="flex min-h-[68px] items-center gap-3 py-2"
                       >
-                        <div className="h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-white/10">
+                        <div className="h-11 w-11 shrink-0 overflow-hidden rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-subtle)]">
                           {track.coverFile ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
@@ -679,61 +695,60 @@ export function AddMusicModal({
                               className="h-full w-full object-cover"
                             />
                           ) : (
-                            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#FA233B]/45 via-[#7A1D2E]/50 to-[#16161C]/90 text-white/80">
-                              <Music className="h-5 w-5" />
+                            <div className="flex h-full w-full items-center justify-center text-[var(--ink-tertiary)]">
+                              <Music className="h-4 w-4" strokeWidth={1.75} />
                             </div>
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <p className="truncate text-sm font-semibold text-white">
+                            <p className="truncate text-sm font-semibold text-[var(--ink-primary)]">
                               {track.title}
                             </p>
                             {track.lossless && (
-                              <span className="shrink-0 rounded bg-white/[0.12] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white/80">
+                              <span className="mono-ltr shrink-0 rounded border border-[var(--hairline-strong)] px-1.5 py-0.5 text-[10px] font-medium uppercase text-[var(--ink-secondary)]">
                                 {track.codec ?? 'FLAC'}
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5 text-xs text-white/55">
-                            <span className="truncate">
-                              {track.artist}
-                              {track.album ? ` • ${track.album}` : ''}
-                            </span>
-                            <span className="media-ltr shrink-0 tabular-nums text-white/40">
+                          <div className="flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
+                            <span className="truncate">{track.artist}</span>
+                            <span className="mono-ltr shrink-0 text-[var(--ink-tertiary)]">
                               {formatDuration(track.duration)}
                             </span>
                             {hasSynced && (
-                              <LyricsIcon size={11} active className="shrink-0 text-[#FA586A]" />
+                              <LyricsIcon size={12} active className="shrink-0 text-[var(--accent)]" />
                             )}
                           </div>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-1">
                           {onTrackAddedToRoom && (
                             <>
                               <button
                                 type="button"
                                 onClick={() => void handleAddFromLibrary(track, true)}
+                                aria-label={t.playNow}
                                 title={t.playNow}
-                                className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-black transition-transform hover:scale-105"
+                                className="pressable flex h-11 w-11 items-center justify-center rounded-full bg-[var(--ink-primary)] text-[var(--bg-canvas)]"
                               >
-                                <Play className="h-3.5 w-3.5 fill-current" />
+                                <Play className="h-4 w-4 fill-current" />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => void handleAddFromLibrary(track, false)}
+                                aria-label={t.addToQueue}
                                 title={t.addToQueue}
-                                className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+                                className={`pressable flex h-11 w-11 items-center justify-center rounded-full ${
                                   isAdded
-                                    ? 'bg-[#30D158]/20 text-[#30D158]'
-                                    : 'bg-white/10 text-white/85 hover:bg-white/20'
+                                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
                                 }`}
                               >
                                 {isAdded ? (
-                                  <Check className="h-4 w-4" />
+                                  <Check className="h-4 w-4" strokeWidth={2} />
                                 ) : (
-                                  <Plus className="h-4 w-4" />
+                                  <Plus className="h-4 w-4" strokeWidth={1.75} />
                                 )}
                               </button>
                             </>
@@ -742,10 +757,11 @@ export function AddMusicModal({
                             <button
                               type="button"
                               onClick={() => void handleDeleteTrack(track.id)}
+                              aria-label={t.deleteTrack}
                               title={t.deleteTrack}
-                              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white/45 hover:bg-[#FF453A]/20 hover:text-[#FF453A]"
+                              className="pressable flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-tertiary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="h-4 w-4" strokeWidth={1.75} />
                             </button>
                           )}
                         </div>
@@ -760,44 +776,48 @@ export function AddMusicModal({
           {tab === 'url' && (
             <form onSubmit={handleImportUrl} className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-white/75">
+                <label
+                  htmlFor="import-url-input"
+                  className="mb-1.5 block text-xs font-semibold text-[var(--ink-secondary)]"
+                >
                   {t.urlLabel}
                 </label>
                 <input
+                  id="import-url-input"
                   type="url"
                   dir="ltr"
                   required
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
                   placeholder={t.urlPlaceholder}
-                  className="w-full rounded-xl border border-white/[0.12] bg-white/[0.06] px-3.5 py-2.5 text-sm text-white placeholder-white/35 focus:border-[#FA586A] focus:outline-none"
+                  className="h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <input
                   type="text"
                   value={urlTitle}
                   onChange={(e) => setUrlTitle(e.target.value)}
                   placeholder={t.trackTitleOptional}
-                  className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2.5 text-xs text-white placeholder-white/35 focus:border-[#FA586A] focus:outline-none"
+                  className="h-11 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <input
                   type="text"
                   value={urlArtist}
                   onChange={(e) => setUrlArtist(e.target.value)}
                   placeholder={t.artistOptional}
-                  className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2.5 text-xs text-white placeholder-white/35 focus:border-[#FA586A] focus:outline-none"
+                  className="h-11 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
 
               {roomCode && (
-                <label className="flex cursor-pointer items-center gap-2.5 text-xs text-white/75">
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-xs font-medium text-[var(--ink-secondary)]">
                   <input
                     type="checkbox"
                     checked={playNow}
                     onChange={(e) => setPlayNow(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[#FA233B]"
+                    className="h-4 w-4 rounded accent-[var(--accent-fill)]"
                   />
                   <span>{t.playImmediately}</span>
                 </label>
@@ -806,7 +826,7 @@ export function AddMusicModal({
               <button
                 type="submit"
                 disabled={importing}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#FA233B] py-3 text-sm font-semibold text-white shadow-lg shadow-[#FA233B]/30 transition-all hover:bg-[#ff3b52] disabled:opacity-60"
+                className="pressable flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent-fill)] text-sm font-semibold text-white hover:bg-[var(--accent-fill-hover)] disabled:opacity-55"
               >
                 {importing && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>{importing ? t.importing : t.importBtn}</span>
@@ -815,20 +835,23 @@ export function AddMusicModal({
           )}
 
           {errorMsg && (
-            <div className="mt-4 rounded-xl border border-[#FF453A]/35 bg-[#FF453A]/15 px-3.5 py-2.5 text-xs leading-relaxed text-[#FFB4AE]">
+            <div
+              role="alert"
+              className="mt-4 rounded-[12px] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--accent)]"
+            >
               {errorMsg}
             </div>
           )}
 
           {uploadStatus && (
-            <div className="mt-4 rounded-2xl border border-[#30D158]/35 bg-[#30D158]/10 p-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#A3F7B5]">
-                <Check className="h-4 w-4 shrink-0" />
+            <div className="mt-4 border-t border-[var(--hairline)] pt-4">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)]">
+                <Check className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={2} />
                 <span>{uploadStatus}</span>
               </div>
               {lastUploadedTrack && (
-                <div className="mt-2.5 flex items-center gap-3 rounded-xl bg-black/30 p-2.5">
-                  <div className="h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-white/10">
+                <div className="mt-3 flex items-center gap-3">
+                  <div className="h-11 w-11 shrink-0 overflow-hidden rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-subtle)]">
                     {lastUploadedTrack.coverFile ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -837,31 +860,29 @@ export function AddMusicModal({
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#FA233B]/45 to-[#16161C]">
-                        <Music className="h-4 w-4 text-white/75" />
+                      <div className="flex h-full w-full items-center justify-center text-[var(--ink-tertiary)]">
+                        <Music className="h-4 w-4" strokeWidth={1.75} />
                       </div>
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-bold text-white">
+                    <p className="truncate text-xs font-semibold text-[var(--ink-primary)]">
                       {lastUploadedTrack.title}
                     </p>
-                    <p className="truncate text-[11px] text-white/60">
+                    <p className="truncate text-[11px] text-[var(--ink-secondary)]">
                       {lastUploadedTrack.artist}
                     </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--ink-tertiary)]">
                       {lastUploadedTrack.identifiedSource &&
                         lastUploadedTrack.identifiedSource !== 'tags' && (
-                          <span className="inline-flex items-center gap-1 rounded bg-[#FFD60A]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#FFD60A]">
-                            <Sparkles className="h-2.5 w-2.5" />
-                            <span>
-                              {t.autoIdentified} ({lastUploadedTrack.identifiedSource})
-                            </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Sparkles className="h-3 w-3 text-[var(--accent)]" strokeWidth={1.75} />
+                            <span>{t.autoIdentified}</span>
                           </span>
                         )}
                       {lastUploadedTrack.lrcLyrics && (
-                        <span className="inline-flex items-center gap-1 rounded bg-[#FA586A]/20 px-1.5 py-0.5 text-[9px] font-semibold text-[#FF8A98]">
-                          <LyricsIcon size={9} active />
+                        <span className="inline-flex items-center gap-1">
+                          <LyricsIcon size={11} active className="text-[var(--accent)]" />
                           <span>
                             {isSyncedLrc(lastUploadedTrack.lrcLyrics)
                               ? t.syncedBadge
@@ -876,7 +897,7 @@ export function AddMusicModal({
             </div>
           )}
         </div>
-      </div>
+      </LiquidGlass>
     </div>
   );
 }

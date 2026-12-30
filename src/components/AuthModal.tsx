@@ -1,21 +1,22 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, Loader2 } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n';
 import type { PublicUser } from '@/lib/types';
 import { useAuth } from './AuthProvider';
-import { LiveMusicLogo } from './icons/BitChordIcons';
+import { LiquidGlass } from './LiquidGlass';
+import { SlidingTabs } from './SlidingTabs';
 
 const AVATAR_CHOICES = [
-  '#FA586A',
-  '#0A84FF',
-  '#FF6B35',
-  '#30D158',
-  '#FF9F0A',
-  '#64D2FF',
-  '#FF375F',
-  '#FFD60A',
+  '#C81E32',
+  '#1F1F24',
+  '#4A5568',
+  '#2C5F5B',
+  '#8C4A2F',
+  '#4D465E',
+  '#6E5C3E',
+  '#2E4766',
 ];
 
 export function AuthCard({
@@ -72,63 +73,61 @@ export function AuthCard({
   };
 
   return (
-    <div className="glass-modal relative w-full max-w-md rounded-t-3xl p-5 pb-safe sm:rounded-3xl sm:p-7">
-      {onClose && (
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute top-4 end-4 flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/70 transition-colors hover:bg-white/20 hover:text-white"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      )}
-
-      <div className="mb-6 flex flex-col items-center text-center">
-        <LiveMusicLogo size={56} />
-        <h2 className="mt-4 text-xl font-bold text-white">{t.authRequiredTitle}</h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-white/60">
-          {t.authRequiredDesc}
-        </p>
+    <LiquidGlass
+      radius={24}
+      bevel={18}
+      strength={20}
+      frost={14}
+      strong
+      className="animate-sheet-enter w-full max-w-md p-5 pb-safe sm:p-6"
+    >
+      {/* Start-aligned header — zero centered icon tile above heading */}
+      <div className="mb-5 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold text-[var(--ink-primary)]">
+            {t.authRequiredTitle}
+          </h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-secondary)]">
+            {t.authRequiredDesc}
+          </p>
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.cancel}
+            className="pressable -m-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+          >
+            <X className="h-5 w-5" strokeWidth={1.75} />
+          </button>
+        )}
       </div>
 
-      {/* Mode segmented switch */}
-      <div className="mb-5 grid grid-cols-2 rounded-2xl bg-white/[0.07] p-1">
-        <button
-          type="button"
-          onClick={() => {
-            setMode('register');
-            setErrorMsg(null);
-          }}
-          className={`rounded-xl py-2 text-xs font-semibold transition-all ${
-            mode === 'register'
-              ? 'bg-white text-black shadow-sm'
-              : 'text-white/65 hover:text-white'
-          }`}
-        >
-          {t.createAccount}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setMode('login');
-            setErrorMsg(null);
-          }}
-          className={`rounded-xl py-2 text-xs font-semibold transition-all ${
-            mode === 'login'
-              ? 'bg-white text-black shadow-sm'
-              : 'text-white/65 hover:text-white'
-          }`}
-        >
-          {t.signIn}
-        </button>
-      </div>
+      {/* Liquid sliding mode switch */}
+      <SlidingTabs
+        ariaLabel="Authentication mode"
+        value={mode}
+        onChange={(next) => {
+          setMode(next);
+          setErrorMsg(null);
+        }}
+        options={[
+          { value: 'register', label: t.createAccount },
+          { value: 'login', label: t.signIn },
+        ]}
+        className="mb-5"
+      />
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-white/75">
+          <label
+            htmlFor="auth-username"
+            className="mb-1.5 block text-xs font-semibold text-[var(--ink-secondary)]"
+          >
             {t.username}
           </label>
           <input
+            id="auth-username"
             type="text"
             dir="ltr"
             autoComplete="username"
@@ -136,30 +135,38 @@ export function AuthCard({
             onChange={(e) => setUsername(e.target.value)}
             placeholder={t.usernamePlaceholder}
             required
-            className="w-full rounded-xl border border-white/[0.12] bg-white/[0.06] px-3.5 py-2.5 text-sm text-white placeholder-white/35 transition-colors focus:border-[#FA586A] focus:bg-white/[0.09] focus:outline-none"
+            className="h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
           />
         </div>
 
         {mode === 'register' && (
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-white/75">
+            <label
+              htmlFor="auth-displayname"
+              className="mb-1.5 block text-xs font-semibold text-[var(--ink-secondary)]"
+            >
               {t.displayName}
             </label>
             <input
+              id="auth-displayname"
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder={t.displayNamePlaceholder}
-              className="w-full rounded-xl border border-white/[0.12] bg-white/[0.06] px-3.5 py-2.5 text-sm text-white placeholder-white/35 transition-colors focus:border-[#FA586A] focus:bg-white/[0.09] focus:outline-none"
+              className="h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
             />
           </div>
         )}
 
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-white/75">
+          <label
+            htmlFor="auth-password"
+            className="mb-1.5 block text-xs font-semibold text-[var(--ink-secondary)]"
+          >
             {t.password}
           </label>
           <input
+            id="auth-password"
             type="password"
             dir="ltr"
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
@@ -167,36 +174,47 @@ export function AuthCard({
             onChange={(e) => setPassword(e.target.value)}
             placeholder={t.passwordPlaceholder}
             required
-            className="w-full rounded-xl border border-white/[0.12] bg-white/[0.06] px-3.5 py-2.5 text-sm text-white placeholder-white/35 transition-colors focus:border-[#FA586A] focus:bg-white/[0.09] focus:outline-none"
+            className="h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
           />
         </div>
 
         {mode === 'register' && (
           <div>
-            <label className="mb-2 block text-xs font-medium text-white/75">
+            <span className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
               {t.avatarColor}
-            </label>
-            <div className="flex flex-wrap items-center gap-2.5">
-              {AVATAR_CHOICES.map((color) => (
-                <button
-                  key={color}
-                  type="button"
-                  onClick={() => setAvatarColor(color)}
-                  className={`h-7 w-7 rounded-full transition-transform ${
-                    avatarColor === color
-                      ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-[#18181c]'
-                      : 'opacity-75 hover:opacity-100'
-                  }`}
-                  style={{ backgroundColor: color }}
-                  aria-label={color}
-                />
-              ))}
+            </span>
+            <div className="flex flex-wrap items-center">
+              {AVATAR_CHOICES.map((color) => {
+                const selected = avatarColor === color;
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    onClick={() => setAvatarColor(color)}
+                    aria-label={color}
+                    aria-pressed={selected}
+                    className="pressable flex h-11 w-11 items-center justify-center rounded-full"
+                  >
+                    <span
+                      className={`h-6 w-6 rounded-full transition-transform ${
+                        selected
+                          ? 'scale-110 ring-2 ring-[var(--ink-primary)] ring-offset-2 ring-offset-[var(--bg-elevated)]'
+                          : 'opacity-80 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: color }}
+                    />
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
 
         {errorMsg && (
-          <div className="rounded-xl border border-[#FF453A]/35 bg-[#FF453A]/15 px-3.5 py-2.5 text-xs text-[#FFB4AE]">
+          <div
+            role="alert"
+            className="rounded-[12px] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent)]"
+          >
             {errorMsg}
           </div>
         )}
@@ -204,7 +222,7 @@ export function AuthCard({
         <button
           type="submit"
           disabled={submitting}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#FA233B] py-3 text-sm font-semibold text-white shadow-lg shadow-[#FA233B]/30 transition-all hover:bg-[#ff3b52] active:scale-[0.99] disabled:opacity-60"
+          className="pressable flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent-fill)] text-sm font-semibold text-white hover:bg-[var(--accent-fill-hover)] disabled:opacity-55"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
           <span>{mode === 'login' ? t.signIn : t.createAccount}</span>
@@ -217,14 +235,18 @@ export function AuthCard({
           setMode(mode === 'login' ? 'register' : 'login');
           setErrorMsg(null);
         }}
-        className="mt-4 w-full text-center text-xs text-white/55 transition-colors hover:text-white"
+        className="pressable mt-3 flex h-11 w-full items-center justify-center rounded-full text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         {mode === 'login' ? t.needAccount : t.haveAccount}
       </button>
-    </div>
+    </LiquidGlass>
   );
 }
 
+/**
+ * Plain scrim overlay (NO backdrop-blur on parent) so LiquidGlass sheet
+ * samples the actual page cleanly behind it.
+ */
 export function AuthModal({
   open,
   onClose,
@@ -239,7 +261,7 @@ export function AuthModal({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-md sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--bg-scrim)] p-2 sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

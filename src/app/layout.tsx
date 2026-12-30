@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import { LanguageProvider } from '@/lib/i18n';
 import { parseAcceptLanguage } from '@/lib/langDetect';
+import { ThemeProvider } from '@/lib/theme';
 import { AuthProvider } from '@/components/AuthProvider';
 import './globals.css';
 
@@ -16,17 +17,17 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#0A0A0D',
+  themeColor: '#0B0B0D',
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
 };
 
-const LANG_INIT_SCRIPT = `
+const BOOTSTRAP_SCRIPT = `
 (function() {
   try {
-    var saved = window.localStorage.getItem('livemusic_lang');
-    var lang = (saved === 'fa' || saved === 'en') ? saved : null;
+    var savedLang = window.localStorage.getItem('livemusic_lang');
+    var lang = (savedLang === 'fa' || savedLang === 'en') ? savedLang : null;
     if (!lang) {
       var list = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || 'en'];
       lang = 'en';
@@ -40,6 +41,20 @@ const LANG_INIT_SCRIPT = `
     document.documentElement.lang = lang;
     document.documentElement.dir = dir;
     document.documentElement.dataset.lang = lang;
+
+    var savedTheme = window.localStorage.getItem('livemusic_theme');
+    var theme = (savedTheme === 'light' || savedTheme === 'dark') ? savedTheme : null;
+    if (!theme) {
+      theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+    }
+    document.documentElement.dataset.theme = theme;
+    if (theme === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#F6F4EF' : '#0B0B0D');
   } catch (e) {}
 })();
 `;
@@ -58,24 +73,32 @@ export default async function RootLayout({
       lang={ssrLang}
       dir={ssrDir}
       data-lang={ssrLang}
-      className="dark"
+      data-theme="dark"
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: LANG_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: BOOTSTRAP_SCRIPT }} />
         <link
-          rel="stylesheet"
-          href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css"
+          rel="preload"
+          href="/fonts/vazirmatn-arabic.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
         />
         <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap"
+          rel="preload"
+          href="/fonts/plus-jakarta-sans-latin.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
         />
       </head>
-      <body className="min-h-screen antialiased selection:bg-[#FA586A]/35 selection:text-white">
-        <LanguageProvider initialLang={ssrLang}>
-          <AuthProvider>{children}</AuthProvider>
-        </LanguageProvider>
+      <body className="min-h-screen antialiased">
+        <ThemeProvider>
+          <LanguageProvider initialLang={ssrLang}>
+            <AuthProvider>{children}</AuthProvider>
+          </LanguageProvider>
+        </ThemeProvider>
       </body>
     </html>
   );
