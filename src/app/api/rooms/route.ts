@@ -17,11 +17,19 @@ export async function GET(req: Request) {
     if (!room.isPublic && (!user || room.hostId !== user.id)) {
       continue;
     }
-    advanceTrackIfEnded(room);
+    const now = Date.now();
+    const advanced = advanceTrackIfEnded(room, now);
     const host = db.getUserById(room.hostId);
     const currentTrack = room.playback.currentTrackId
       ? db.getTrack(room.playback.currentTrackId)
       : null;
+    if (advanced) {
+      hub.broadcast(room.code, 'playback', {
+        playback: { ...room.playback },
+        currentTrack,
+        serverTime: now,
+      });
+    }
 
     summaries.push({
       id: room.id,

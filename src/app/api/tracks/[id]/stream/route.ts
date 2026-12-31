@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { Readable } from 'stream';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { getDataPaths, safeJoinWithin } from '@/lib/storage';
@@ -8,38 +9,24 @@ export const runtime = 'nodejs';
 
 function fileStreamToWeb(
   filePath: string,
+  signal: AbortSignal,
   options?: { start?: number; end?: number }
 ): ReadableStream<Uint8Array> {
   const nodeStream = fs.createReadStream(filePath, options);
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      nodeStream.on('data', (chunk: string | Buffer) => {
-        try {
-          const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-          controller.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
-        } catch {
-          nodeStream.destroy();
-        }
-      });
-      nodeStream.on('end', () => {
-        try {
-          controller.close();
-        } catch {
-          // already closed
-        }
-      });
-      nodeStream.on('error', (err) => {
-        try {
-          controller.error(err);
-        } catch {
-          // already errored
-        }
-      });
-    },
-    cancel() {
+  const onAbort = () => {
+    if (!nodeStream.destroyed) {
       nodeStream.destroy();
-    },
-  });
+    }
+  };
+  if (signal.aborted) {
+    onAbort();
+  } else {
+    signal.addEventListener('abort', onAbort, { once: true });
+    nodeStream.once('close', () => {
+      signal.removeEventListener('abort', onAbort);
+    });
+  }
+  return Readable.toWeb(nodeStream) as unknown as ReadableStream<Uint8Array>;
 }
 
 function resolveFile(id: string) {
@@ -126,7 +113,7 @@ export async function GET(
     }
 
     const chunkSize = end - start + 1;
-    const stream = fileStreamToWeb(fullPath, { start, end });
+    const stream = fileStreamToWeb(fullPath, req.signal, { start, end });
 
     return new NextResponse(stream, {
       status: 206,
@@ -141,7 +128,7 @@ export async function GET(
     });
   }
 
-  const stream = fileStreamToWeb(fullPath);
+  const stream = fileStreamToWeb(fullPath, req.signal);
   return new NextResponse(stream, {
     status: 200,
     headers: {

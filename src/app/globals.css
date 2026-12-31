@@ -80,7 +80,7 @@ html[data-theme='dark'] {
     0 18px 44px rgba(0, 0, 0, 0.52),
     0 4px 12px rgba(0, 0, 0, 0.3);
 
-  --stage-scrim: rgba(11, 11, 13, 0.56);
+  --stage-scrim: rgba(11, 11, 13, 0.74);
   --sleeve-shadow:
     0 28px 64px rgba(0, 0, 0, 0.62),
     0 8px 20px rgba(0, 0, 0, 0.38);
@@ -140,7 +140,7 @@ html[data-theme='light'] {
     0 14px 36px rgba(21, 21, 20, 0.11),
     0 2px 6px rgba(21, 21, 20, 0.06);
 
-  --stage-scrim: rgba(246, 244, 239, 0.62);
+  --stage-scrim: rgba(246, 244, 239, 0.78);
   --sleeve-shadow:
     0 24px 52px rgba(21, 21, 20, 0.2),
     0 6px 16px rgba(21, 21, 20, 0.1);
@@ -171,7 +171,7 @@ html {
   font-family: var(--font-app);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  overflow-x: clip;
   transition: background-color 220ms ease, color 220ms ease;
 }
 
@@ -182,7 +182,7 @@ body {
   font-family: var(--font-app);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 ::selection {
@@ -191,8 +191,8 @@ body {
 }
 
 /* Zero letter-spacing on Persian text so connected glyphs never break */
-html[lang='fa'] *:not(.mono-ltr),
-[dir='rtl'] *:not(.mono-ltr) {
+html[lang='fa'] *:not(.mono-ltr):not(.mono-ltr *),
+[dir='rtl'] *:not(.mono-ltr):not(.mono-ltr *) {
   letter-spacing: 0 !important;
 }
 

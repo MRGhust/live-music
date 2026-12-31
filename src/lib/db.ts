@@ -77,7 +77,7 @@ class LiveMusicDatabase {
 
   private writeAtomic(snapshot: DatabaseSchema): void {
     const tmpFile = `${this.dbFile}.tmp`;
-    const serialized = JSON.stringify(snapshot, null, 2);
+    const serialized = JSON.stringify(snapshot);
     fs.writeFileSync(tmpFile, serialized, 'utf8');
     fs.renameSync(tmpFile, this.dbFile);
   }
@@ -262,6 +262,12 @@ class LiveMusicDatabase {
     const track = this.data.tracks[id];
     if (!track) return null;
     delete this.data.tracks[id];
+    const now = Date.now();
+    for (const user of Object.values(this.data.users)) {
+      if (Array.isArray(user.favoriteTrackIds) && user.favoriteTrackIds.includes(id)) {
+        user.favoriteTrackIds = user.favoriteTrackIds.filter((tid) => tid !== id);
+      }
+    }
     for (const room of Object.values(this.data.rooms)) {
       const prevLen = room.queue.length;
       room.queue = room.queue.filter((tid) => tid !== id);
@@ -269,10 +275,11 @@ class LiveMusicDatabase {
         room.playback.currentTrackId = room.queue[0] ?? null;
         room.playback.isPlaying = false;
         room.playback.anchorPositionSec = 0;
-        room.playback.anchorServerTimeMs = Date.now();
+        room.playback.anchorServerTimeMs = now;
         room.playback.version += 1;
+        room.updatedAt = now;
       } else if (room.queue.length !== prevLen) {
-        room.updatedAt = Date.now();
+        room.updatedAt = now;
       }
     }
     this.saveImmediate();

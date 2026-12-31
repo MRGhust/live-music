@@ -88,6 +88,7 @@ export function RoomPlayerView({ code }: { code: string }) {
   const { user, toggleFavorite } = useAuth();
 
   const sync = useSyncRoom(code, Boolean(user));
+  const dispatchAction = sync.dispatchAction;
 
   // Desktop stage mode & right-panel tab
   const [stageMode, setStageMode] = useState<'player' | 'lyrics'>('player');
@@ -95,7 +96,8 @@ export function RoomPlayerView({ code }: { code: string }) {
   // Mobile single-viewport navigation tab
   const [mobileTab, setMobileTab] = useState<MobileTab>('player');
   const [unreadChat, setUnreadChat] = useState(0);
-  const lastSeenMsgCountRef = useRef(0);
+  const lastSeenMessageIdRef = useRef<string | null>(null);
+  const initializedChatRef = useRef(false);
 
   const [addMusicOpen, setAddMusicOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
@@ -105,6 +107,7 @@ export function RoomPlayerView({ code }: { code: string }) {
   const [copiedLink, setCopiedLink] = useState(false);
   const [passcodeInput, setPasscodeInput] = useState('');
   const [passcodeError, setPasscodeError] = useState(false);
+  const [roomError, setRoomError] = useState<string | null>(null);
 
   // Scrubber drag state (single pointer lifecycle)
   const [scrubValue, setScrubValue] = useState<number | null>(null);
@@ -114,7 +117,7 @@ export function RoomPlayerView({ code }: { code: string }) {
   const [chatText, setChatText] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
 
-  // Lyrics editor & smart multi-source picker
+  // Lyrics editor, smart multi-source picker & optimistic offset
   const [editingLyrics, setEditingLyrics] = useState(false);
   const [lyricsDraft, setLyricsDraft] = useState('');
   const [lyricsBusy, setLyricsBusy] = useState(false);
@@ -123,6 +126,9 @@ export function RoomPlayerView({ code }: { code: string }) {
   const [lyricsSearchQuery, setLyricsSearchQuery] = useState('');
   const [lyricsCandidates, setLyricsCandidates] = useState<LyricsCandidate[]>([]);
   const [searchingLyrics, setSearchingLyrics] = useState(false);
+  const [localLyricsOffset, setLocalLyricsOffset] = useState<number | null>(null);
+  const pendingOffsetRef = useRef<number | null>(null);
+  const offsetRequestSeqRef = useRef(0);
 
   // Track identification modal
   const [identifyOpen, setIdentifyOpen] = useState(false);
@@ -134,7 +140,11 @@ export function RoomPlayerView({ code }: { code: string }) {
   const [applyingCandidateId, setApplyingCandidateId] = useState<string | null>(null);
 
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+  const lyricsContainerRef = useRef<HTMLDivElement | null>(null);
+  const lyricsUserScrollUntilRef = useRef<number>(0);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const speedMenuRef = useRef<HTMLDivElement | null>(null);
 
   const snapshot = sync.snapshot;
   const room = snapshot?.room ?? null;
@@ -149,12 +159,23 @@ export function RoomPlayerView({ code }: { code: string }) {
   const effectiveTime = scrubValue !== null ? scrubValue : sync.currentTimeSec;
   const progressPct = duration > 0 ? Math.min(100, Math.max(0, (effectiveTime / duration) * 100)) : 0;
 
-  const lyricsOffsetSec = currentTrack?.lyricsOffsetSec ?? 0;
+  const serverLyricsOffsetSec = currentTrack?.lyricsOffsetSec ?? 0;
+  const lyricsOffsetSec = localLyricsOffset ?? serverLyricsOffsetSec;
 
-  const parsedLyrics = useMemo(
-    () => parseLrc(currentTrack?.lrcLyrics),
-    [currentTrack?.lrcLyrics]
-  );
+  const parsedLyrics = useMemo(() => {
+    const parsed = parseLrc(currentTrack?.lrcLyrics);
+    return {
+      synced: parsed.synced,
+      lines: parsed.lines.map((line) => ({
+        ...line,
+        isRtl:
+          typeof (line as { isRtl?: boolean }).isRtl === 'boolean'
+            ? Boolean((line as { isRtl?: boolean }).isRtl)
+            : isRtlText(line.text),
+      })),
+    };
+  }, [currentTrack?.lrcLyrics]);
+
   const activeLyricIdx = useMemo(
     () =>
       parsedLyrics.synced
@@ -162,42 +183,94 @@ export function RoomPlayerView({ code }: { code: string }) {
         : -1,
     [parsedLyrics, effectiveTime, lyricsOffsetSec]
   );
-  const activeLyricLine =
+  const activeLyricObj =
     activeLyricIdx >= 0 && !parsedLyrics.lines[activeLyricIdx]?.isInstrumental
-      ? parsedLyrics.lines[activeLyricIdx]?.text ?? ''
-      : '';
+      ? parsedLyrics.lines[activeLyricIdx]
+      : null;
+  const activeLyricLine = activeLyricObj?.text ?? '';
+  const activeLyricIsRtl = activeLyricObj?.isRtl ?? false;
 
   const lyricsVisibleNow = stageMode === 'lyrics' || mobileTab === 'lyrics';
   const anyModalOpen = addMusicOpen || identifyOpen;
 
-  // Auto-scroll active lyric into center when lyrics view is open
+  const markLyricsUserScroll = () => {
+    lyricsUserScrollUntilRef.current = Date.now() + 3000;
+  };
+
+  // Clear optimistic offset once server state catches up
   useEffect(() => {
-    if (lyricsVisibleNow && activeLyricRef.current && !editingLyrics && !lyricsSearchOpen) {
-      activeLyricRef.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
+    if (
+      pendingOffsetRef.current !== null &&
+      Math.abs(serverLyricsOffsetSec - pendingOffsetRef.current) < 0.001
+    ) {
+      pendingOffsetRef.current = null;
+      setLocalLyricsOffset(null);
     }
+  }, [serverLyricsOffsetSec]);
+
+  // Auto-scroll active lyric within the lyrics container (pauses ~3s after manual scroll)
+  useEffect(() => {
+    if (!lyricsVisibleNow || editingLyrics || lyricsSearchOpen) return;
+    const container = lyricsContainerRef.current;
+    const activeEl = activeLyricRef.current;
+    if (!container || !activeEl) return;
+    if (Date.now() < lyricsUserScrollUntilRef.current) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const activeRect = activeEl.getBoundingClientRect();
+    const targetTop =
+      container.scrollTop +
+      (activeRect.top - containerRect.top) -
+      container.clientHeight / 2 +
+      activeRect.height / 2;
+    container.scrollTo({
+      top: Math.max(0, targetTop),
+      behavior: 'smooth',
+    });
   }, [activeLyricIdx, lyricsVisibleNow, editingLyrics, lyricsSearchOpen]);
 
-  // Track unread chat messages when not viewing chat
+  // Track unread chat messages by last seen message ID (seeded on initial snapshot)
   useEffect(() => {
-    const count = snapshot?.messages.length ?? 0;
+    const messages = snapshot?.messages;
+    if (!messages) return;
+    const latestId = messages.length > 0 ? messages[messages.length - 1].id : null;
     const chatVisible =
       (sideTab === 'chat' && mobileTab === 'social') ||
       (typeof window !== 'undefined' && window.innerWidth >= 1024 && sideTab === 'chat');
+
+    if (!initializedChatRef.current) {
+      initializedChatRef.current = true;
+      lastSeenMessageIdRef.current = latestId;
+      setUnreadChat(0);
+      if (chatVisible) {
+        chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }
+      return;
+    }
+
     if (chatVisible) {
-      lastSeenMsgCountRef.current = count;
+      lastSeenMessageIdRef.current = latestId;
       setUnreadChat(0);
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    } else if (count > lastSeenMsgCountRef.current) {
-      setUnreadChat((prev) => prev + (count - lastSeenMsgCountRef.current));
-      lastSeenMsgCountRef.current = count;
+    } else if (latestId && latestId !== lastSeenMessageIdRef.current) {
+      const lastIdx = lastSeenMessageIdRef.current
+        ? messages.findIndex((m) => m.id === lastSeenMessageIdRef.current)
+        : -1;
+      const delta = lastIdx >= 0 ? messages.length - 1 - lastIdx : messages.length;
+      if (delta > 0) {
+        setUnreadChat((prev) => prev + delta);
+      }
+      lastSeenMessageIdRef.current = latestId;
     }
-  }, [snapshot?.messages.length, sideTab, mobileTab]);
+  }, [snapshot?.messages, sideTab, mobileTab]);
 
-  // Reset track-scoped panels when track changes
+  // Reset track-scoped panels & popovers when track changes
   useEffect(() => {
+    setMoreOpen(false);
+    setSpeedOpen(false);
+    setLocalLyricsOffset(null);
+    pendingOffsetRef.current = null;
+    lyricsUserScrollUntilRef.current = 0;
     setLyricsDraft(currentTrack?.lrcLyrics ?? '');
     setLyricsNotice(null);
     setEditingLyrics(false);
@@ -217,27 +290,48 @@ export function RoomPlayerView({ code }: { code: string }) {
     setIdentifyMessage(null);
   }, [currentTrack?.id]);
 
-  // Keyboard spacebar play/pause (strictly server-authoritative!)
+  // Close popovers on outside pointerdown
+  useEffect(() => {
+    if (!moreOpen && !speedOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (moreOpen && moreMenuRef.current && target && !moreMenuRef.current.contains(target)) {
+        setMoreOpen(false);
+      }
+      if (speedOpen && speedMenuRef.current && target && !speedMenuRef.current.contains(target)) {
+        setSpeedOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [moreOpen, speedOpen]);
+
+  // Keyboard spacebar play/pause (strictly server-authoritative, disabled when modals are open)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (anyModalOpen) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
       if (e.code === 'Space' && canControl && currentTrack) {
         e.preventDefault();
-        void sync.dispatchAction(playback?.isPlaying ? 'pause' : 'play');
+        void dispatchAction(playback?.isPlaying ? 'pause' : 'play');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canControl, currentTrack, playback?.isPlaying, sync]);
+  }, [anyModalOpen, canControl, currentTrack, playback?.isPlaying, dispatchAction]);
 
-  // Close menus on escape
+  // Close menus & modals on Escape
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMoreOpen(false);
         setSpeedOpen(false);
         setIdentifyOpen(false);
+        setAddMusicOpen(false);
       }
     };
     window.addEventListener('keydown', onEsc);
@@ -245,7 +339,7 @@ export function RoomPlayerView({ code }: { code: string }) {
   }, []);
 
   const coverUrl = currentTrack?.coverFile
-    ? `/api/tracks/${currentTrack.id}/cover`
+    ? `/api/tracks/${currentTrack.id}/cover?v=${encodeURIComponent(currentTrack.coverFile)}`
     : null;
 
   const BackArrow = dir === 'rtl' ? ArrowRight : ArrowLeft;
@@ -315,7 +409,10 @@ export function RoomPlayerView({ code }: { code: string }) {
     setSendingChat(true);
     setChatText('');
     try {
-      await sync.dispatchAction('chat', { text });
+      const res = await sync.dispatchAction('chat', { text });
+      if (!res.ok) {
+        setChatText(text);
+      }
     } finally {
       setSendingChat(false);
     }
@@ -364,6 +461,10 @@ export function RoomPlayerView({ code }: { code: string }) {
       const res = await fetch(`/api/tracks/${currentTrack.id}/lyrics${qs}`, {
         cache: 'no-store',
       });
+      if (!res.ok) {
+        setLyricsNotice(t.errors.NETWORK_ERROR);
+        return;
+      }
       const data = (await res.json()) as { candidates?: LyricsCandidate[] };
       const list = data.candidates ?? [];
       setLyricsCandidates(list);
@@ -393,22 +494,47 @@ export function RoomPlayerView({ code }: { code: string }) {
         }),
       });
       if (res.ok) {
+        pendingOffsetRef.current = 0;
+        setLocalLyricsOffset(0);
         setLyricsDraft(candidate.lrcLyrics);
         setLyricsSearchOpen(false);
+      } else {
+        setLyricsNotice(t.errors.NETWORK_ERROR);
       }
+    } catch {
+      setLyricsNotice(t.errors.NETWORK_ERROR);
     } finally {
       setLyricsBusy(false);
     }
   };
 
-  const handleAdjustLyricsOffset = async (nextOffset: number) => {
+  const handleAdjustLyricsOffset = async (delta: number | null) => {
     if (!currentTrack) return;
-    const clamped = Math.max(-15, Math.min(15, Math.round(nextOffset * 100) / 100));
-    await fetch(`/api/tracks/${currentTrack.id}/lyrics`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'offset', lyricsOffsetSec: clamped }),
-    });
+    const base = pendingOffsetRef.current ?? serverLyricsOffsetSec;
+    const rawNext = delta === null ? 0 : base + delta;
+    const clamped = Math.max(-15, Math.min(15, Math.round(rawNext * 100) / 100));
+    pendingOffsetRef.current = clamped;
+    setLocalLyricsOffset(clamped);
+    setLyricsNotice(null);
+    const seq = ++offsetRequestSeqRef.current;
+    try {
+      const res = await fetch(`/api/tracks/${currentTrack.id}/lyrics`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'offset', lyricsOffsetSec: clamped }),
+      });
+      if (!res.ok && offsetRequestSeqRef.current === seq) {
+        pendingOffsetRef.current = null;
+        setLocalLyricsOffset(null);
+        setLyricsNotice(t.errors.NETWORK_ERROR);
+      }
+    } catch {
+      if (offsetRequestSeqRef.current === seq) {
+        pendingOffsetRef.current = null;
+        setLocalLyricsOffset(null);
+        setLyricsNotice(t.errors.NETWORK_ERROR);
+      }
+    }
   };
 
   const handleSaveLyrics = async () => {
@@ -423,7 +549,11 @@ export function RoomPlayerView({ code }: { code: string }) {
       });
       if (res.ok) {
         setEditingLyrics(false);
+      } else {
+        setLyricsNotice(t.errors.NETWORK_ERROR);
       }
+    } catch {
+      setLyricsNotice(t.errors.NETWORK_ERROR);
     } finally {
       setLyricsBusy(false);
     }
@@ -439,6 +569,10 @@ export function RoomPlayerView({ code }: { code: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(customQuery ? { query: customQuery } : {}),
       });
+      if (!res.ok) {
+        setIdentifyMessage(t.errors.NETWORK_ERROR);
+        return;
+      }
       const data = (await res.json()) as { candidates?: TrackCandidate[] };
       const list = data.candidates ?? [];
       setIdentifyCandidates(list);
@@ -454,6 +588,7 @@ export function RoomPlayerView({ code }: { code: string }) {
 
   const openIdentifyModal = () => {
     setMoreOpen(false);
+    setSpeedOpen(false);
     setIdentifyOpen(true);
     if (currentTrack) {
       const seedQuery =
@@ -468,6 +603,7 @@ export function RoomPlayerView({ code }: { code: string }) {
   const handleApplyIdentifiedTrack = async (candidate: TrackCandidate) => {
     if (!currentTrack) return;
     setApplyingCandidateId(candidate.id);
+    setIdentifyMessage(null);
     try {
       const res = await fetch(`/api/tracks/${currentTrack.id}`, {
         method: 'PATCH',
@@ -484,7 +620,11 @@ export function RoomPlayerView({ code }: { code: string }) {
       });
       if (res.ok) {
         setIdentifyOpen(false);
+      } else {
+        setIdentifyMessage(t.errors.NETWORK_ERROR);
       }
+    } catch {
+      setIdentifyMessage(t.errors.NETWORK_ERROR);
     } finally {
       setApplyingCandidateId(null);
     }
@@ -492,15 +632,21 @@ export function RoomPlayerView({ code }: { code: string }) {
 
   const handleToggleControlMode = async (mode: RoomControlMode) => {
     if (!isHost) return;
-    await sync.updateRoomSettings({ controlMode: mode });
+    const res = await sync.updateRoomSettings({ controlMode: mode });
+    if (!res.ok) {
+      setRoomError(t.errors[res.error ?? 'NETWORK_ERROR'] ?? t.errors.NETWORK_ERROR);
+    }
   };
 
   const handleDeleteRoom = async () => {
     if (!isHost) return;
     if (!window.confirm(t.confirmDeleteRoom)) return;
+    setRoomError(null);
     const ok = await sync.deleteRoom();
     if (ok) {
       router.push('/');
+    } else {
+      setRoomError(t.errors.NETWORK_ERROR);
     }
   };
 
@@ -515,113 +661,132 @@ export function RoomPlayerView({ code }: { code: string }) {
     await sync.dispatchAction('queue_add', { trackId: track.id, playNow });
   };
 
+  // Hidden synchronized HTML5 audio element — rendered unconditionally at fragment index 0
+  // so useSyncRoom's audioRef & event listeners attach immediately on mount and persist across state transitions
+  const audioEl = (
+    <audio ref={sync.audioRef} preload="auto" playsInline className="hidden" />
+  );
+
   // Room closed state
   if (sync.roomClosed) {
     return (
-      <div className="relative flex min-h-screen items-center justify-center p-6">
-        <AmbientBackdrop roomStage seed={code} />
-        <div className="w-full max-w-md border-y border-[var(--hairline)] py-8">
-          <p className="text-lg font-bold text-[var(--ink-primary)]">{t.roomClosed}</p>
-          <Link
-            href="/"
-            className="pressable mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-[var(--ink-primary)] px-6 text-sm font-semibold text-[var(--bg-canvas)]"
-          >
-            <BackArrow className="h-4 w-4" strokeWidth={1.75} />
-            <span>{t.backToLobby}</span>
-          </Link>
+      <>
+        {audioEl}
+        <div className="relative flex min-h-screen items-center justify-center p-6">
+          <AmbientBackdrop roomStage seed={code} />
+          <div className="w-full max-w-md border-y border-[var(--hairline)] py-8">
+            <p className="text-lg font-bold text-[var(--ink-primary)]">{t.roomClosed}</p>
+            <Link
+              href="/"
+              className="pressable mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-[var(--ink-primary)] px-6 text-sm font-semibold text-[var(--bg-canvas)]"
+            >
+              <BackArrow className="h-4 w-4" strokeWidth={1.75} />
+              <span>{t.backToLobby}</span>
+            </Link>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   // Passcode prompt state (start-aligned editorial sheet, zero squircle icon tile)
   if (sync.passcodeRequired) {
     return (
-      <div className="relative flex min-h-screen items-center justify-center p-4">
-        <AmbientBackdrop roomStage seed={code} />
-        <LiquidGlass
-          radius={24}
-          bevel={18}
-          strong
-          className="animate-sheet-enter w-full max-w-sm p-6"
-        >
-          <form onSubmit={handleSubmitPasscode}>
-            <h2 className="text-lg font-bold text-[var(--ink-primary)]">
-              {sync.passcodeRequired.name}
-            </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-secondary)]">
-              {t.passcodePromptDesc}
-            </p>
-            <input
-              type="password"
-              dir="ltr"
-              value={passcodeInput}
-              onChange={(e) => setPasscodeInput(e.target.value)}
-              placeholder={t.enterPasscode}
-              required
-              className="mt-5 h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
-            />
-            {passcodeError && (
-              <p role="alert" className="mt-2.5 text-xs font-medium text-[var(--accent)]">
-                {t.errors.PASSCODE_REQUIRED}
+      <>
+        {audioEl}
+        <div className="relative flex min-h-screen items-center justify-center p-4">
+          <AmbientBackdrop roomStage seed={code} />
+          <LiquidGlass
+            radius={24}
+            bevel={18}
+            strong
+            className="animate-sheet-enter w-full max-w-sm p-6"
+          >
+            <form onSubmit={handleSubmitPasscode}>
+              <h2 className="text-lg font-bold text-[var(--ink-primary)]">
+                {sync.passcodeRequired.name}
+              </h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-secondary)]">
+                {t.passcodePromptDesc}
               </p>
-            )}
-            <div className="mt-5 flex gap-2.5">
-              <Link
-                href="/"
-                className="pressable flex h-11 flex-1 items-center justify-center rounded-full border border-[var(--hairline-strong)] text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
-              >
-                {t.cancel}
-              </Link>
-              <button
-                type="submit"
-                className="pressable flex h-11 flex-1 items-center justify-center rounded-full bg-[var(--accent-fill)] text-xs font-semibold text-white hover:bg-[var(--accent-fill-hover)]"
-              >
-                {t.unlockRoom}
-              </button>
-            </div>
-          </form>
-        </LiquidGlass>
-      </div>
+              <input
+                type="password"
+                dir="ltr"
+                value={passcodeInput}
+                onChange={(e) => setPasscodeInput(e.target.value)}
+                placeholder={t.enterPasscode}
+                aria-label={t.enterPasscode}
+                required
+                className="mt-5 h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
+              />
+              {passcodeError && (
+                <p role="alert" className="mt-2.5 text-xs font-medium text-[var(--accent)]">
+                  {t.errors.PASSCODE_REQUIRED}
+                </p>
+              )}
+              <div className="mt-5 flex gap-2.5">
+                <Link
+                  href="/"
+                  className="pressable flex h-11 flex-1 items-center justify-center rounded-full border border-[var(--hairline-strong)] text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                >
+                  {t.cancel}
+                </Link>
+                <button
+                  type="submit"
+                  className="pressable flex h-11 flex-1 items-center justify-center rounded-full bg-[var(--accent-fill)] text-xs font-semibold text-white hover:bg-[var(--accent-fill-hover)]"
+                >
+                  {t.unlockRoom}
+                </button>
+              </div>
+            </form>
+          </LiquidGlass>
+        </div>
+      </>
     );
   }
 
   // Loading state
   if (sync.loading || (!snapshot && !sync.error)) {
     return (
-      <div className="relative flex min-h-screen flex-col items-center justify-center gap-3 p-6">
-        <AmbientBackdrop roomStage seed={code} />
-        <Loader2 className="h-7 w-7 animate-spin text-[var(--accent)]" />
-        <p className="text-sm text-[var(--ink-secondary)]">{t.syncing}</p>
-      </div>
+      <>
+        {audioEl}
+        <div className="relative flex min-h-screen flex-col items-center justify-center gap-3 p-6">
+          <AmbientBackdrop roomStage seed={code} />
+          <Loader2 className="h-7 w-7 animate-spin text-[var(--accent)]" />
+          <p className="text-sm text-[var(--ink-secondary)]">{t.syncing}</p>
+        </div>
+      </>
     );
   }
 
   // Error state
   if (sync.error || !snapshot || !room || !playback) {
     return (
-      <div className="relative flex min-h-screen items-center justify-center p-6">
-        <AmbientBackdrop roomStage seed={code} />
-        <div role="alert" className="w-full max-w-md border-y border-[var(--hairline)] py-8">
-          <p className="text-lg font-bold text-[var(--ink-primary)]">
-            {t.errors[sync.error ?? 'ROOM_NOT_FOUND'] ?? t.errors.ROOM_NOT_FOUND}
-          </p>
-          <Link
-            href="/"
-            className="pressable mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-[var(--ink-primary)] px-6 text-sm font-semibold text-[var(--bg-canvas)]"
-          >
-            <BackArrow className="h-4 w-4" strokeWidth={1.75} />
-            <span>{t.backToLobby}</span>
-          </Link>
+      <>
+        {audioEl}
+        <div className="relative flex min-h-screen items-center justify-center p-6">
+          <AmbientBackdrop roomStage seed={code} />
+          <div role="alert" className="w-full max-w-md border-y border-[var(--hairline)] py-8">
+            <p className="text-lg font-bold text-[var(--ink-primary)]">
+              {t.errors[sync.error ?? 'ROOM_NOT_FOUND'] ?? t.errors.ROOM_NOT_FOUND}
+            </p>
+            <Link
+              href="/"
+              className="pressable mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-[var(--ink-primary)] px-6 text-sm font-semibold text-[var(--bg-canvas)]"
+            >
+              <BackArrow className="h-4 w-4" strokeWidth={1.75} />
+              <span>{t.backToLobby}</span>
+            </Link>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
-  const renderLyricsContent = (compactMobile: boolean) => {
+  const renderLyricsContent = () => {
     if (!currentTrack) return null;
     return (
-      <div className="flex h-full w-full max-w-2xl flex-col">
+      <div className="flex h-full min-h-0 w-full max-w-2xl flex-col">
         {/* Compact track + lyrics action bar */}
         <div className="mb-3 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] pb-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -699,35 +864,33 @@ export function RoomPlayerView({ code }: { code: string }) {
             >
               {editingLyrics ? t.cancel : t.editLyrics}
             </button>
-            {!compactMobile && (
-              <button
-                type="button"
-                data-testid="close-desktop-lyrics"
-                onClick={() => setStageMode('player')}
-                aria-label={t.navPlayer}
-                className="pressable flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-              >
-                <X className="h-5 w-5" strokeWidth={1.75} />
-              </button>
-            )}
+            <button
+              type="button"
+              data-testid="close-desktop-lyrics"
+              onClick={() => setStageMode('player')}
+              aria-label={t.navPlayer}
+              className="pressable hidden h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] lg:flex"
+            >
+              <X className="h-5 w-5" strokeWidth={1.75} />
+            </button>
           </div>
         </div>
 
         {/* Sync timing offset nudge bar */}
         {parsedLyrics.synced && !editingLyrics && !lyricsSearchOpen && (
-          <div className="media-ltr mb-2 flex shrink-0 items-center justify-between gap-2 text-xs">
+          <div className="mb-2 flex shrink-0 items-center justify-between gap-2 text-xs">
             <span className="text-[var(--ink-secondary)]">{t.lyricsOffset}</span>
-            <div className="flex items-center gap-1">
+            <div className="media-ltr flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => void handleAdjustLyricsOffset(lyricsOffsetSec - 0.5)}
+                onClick={() => void handleAdjustLyricsOffset(-0.5)}
                 className="pressable mono-ltr flex h-11 min-w-[52px] items-center justify-center rounded-full border border-[var(--hairline)] px-2.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
                 -0.5s
               </button>
               <button
                 type="button"
-                onClick={() => void handleAdjustLyricsOffset(0)}
+                onClick={() => void handleAdjustLyricsOffset(null)}
                 className="pressable mono-ltr flex h-11 min-w-[56px] items-center justify-center rounded-full px-2.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]"
               >
                 {lyricsOffsetSec >= 0 ? '+' : ''}
@@ -735,7 +898,7 @@ export function RoomPlayerView({ code }: { code: string }) {
               </button>
               <button
                 type="button"
-                onClick={() => void handleAdjustLyricsOffset(lyricsOffsetSec + 0.5)}
+                onClick={() => void handleAdjustLyricsOffset(0.5)}
                 className="pressable mono-ltr flex h-11 min-w-[52px] items-center justify-center rounded-full border border-[var(--hairline)] px-2.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
                 +0.5s
@@ -762,6 +925,7 @@ export function RoomPlayerView({ code }: { code: string }) {
                 value={lyricsSearchQuery}
                 onChange={(e) => setLyricsSearchQuery(e.target.value)}
                 placeholder={t.lyricsSearchPlaceholder}
+                aria-label={t.lyricsSearchPlaceholder}
                 className="h-11 min-w-0 flex-1 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
               />
               <button
@@ -774,7 +938,7 @@ export function RoomPlayerView({ code }: { code: string }) {
               </button>
             </form>
 
-            <div className="soft-scroll flex-1 overflow-y-auto pe-1">
+            <div className="soft-scroll min-h-0 flex-1 overflow-y-auto pe-1">
               <p className="mb-2 text-xs font-semibold text-[var(--ink-tertiary)]">
                 {t.lyricsCandidates}
               </p>
@@ -798,7 +962,7 @@ export function RoomPlayerView({ code }: { code: string }) {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <p className="truncate text-sm font-semibold text-[var(--ink-primary)]">
-                          {cand.title} — {cand.artist}
+                          <bdi>{cand.title}</bdi> — <bdi>{cand.artist}</bdi>
                         </p>
                         <span
                           className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
@@ -837,6 +1001,7 @@ export function RoomPlayerView({ code }: { code: string }) {
               value={lyricsDraft}
               onChange={(e) => setLyricsDraft(e.target.value)}
               placeholder={t.lyricsPlaceholder}
+              aria-label={t.editLyrics}
               className="soft-scroll mono-ltr min-h-[220px] flex-1 rounded-[16px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] p-4 text-xs leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
             />
             <button
@@ -890,15 +1055,17 @@ export function RoomPlayerView({ code }: { code: string }) {
           </div>
         ) : (
           <div
-            className={`lyrics-mask soft-scroll flex-1 space-y-4 overflow-y-auto px-1 py-10 ${
-              compactMobile ? 'max-h-full' : 'max-h-[calc(100dvh-280px)]'
-            }`}
+            ref={lyricsContainerRef}
+            onWheel={markLyricsUserScroll}
+            onTouchMove={markLyricsUserScroll}
+            onPointerDown={markLyricsUserScroll}
+            className="lyrics-mask soft-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-1 py-10 lg:max-h-[calc(100dvh-280px)]"
           >
             {parsedLyrics.lines.map((line, idx) => {
               const isActive = parsedLyrics.synced && idx === activeLyricIdx;
               const isPast =
                 parsedLyrics.synced && activeLyricIdx >= 0 && idx < activeLyricIdx;
-              const lineDir = isRtlText(line.text) ? 'rtl' : 'ltr';
+              const lineDir = line.isRtl ? 'rtl' : 'ltr';
               const showGapDots =
                 line.isInstrumental ||
                 (parsedLyrics.synced && (line.gapBeforeSec ?? 0) >= 10 && idx > 0);
@@ -957,58 +1124,55 @@ export function RoomPlayerView({ code }: { code: string }) {
         )}
 
         {/* Compact floating transport bar under desktop lyrics */}
-        {!compactMobile && (
-          <LiquidGlass
-            radius={9999}
-            bevel={14}
-            strength={16}
-            frost={10}
-            mirrorCoverUrl={coverUrl}
-            className="media-ltr mt-3 flex shrink-0 items-center justify-center gap-4 self-center px-3 py-1.5"
+        <LiquidGlass
+          radius={9999}
+          bevel={14}
+          strength={16}
+          frost={10}
+          mirrorCoverUrl={coverUrl}
+          className="media-ltr mt-3 hidden shrink-0 items-center justify-center gap-4 self-center px-3 py-1.5 lg:flex"
+        >
+          <button
+            type="button"
+            disabled={!canControl}
+            onClick={() => void sync.dispatchAction('prev')}
+            aria-label="Previous"
+            className="pressable flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-35"
           >
-            <button
-              type="button"
-              disabled={!canControl}
-              onClick={() => void sync.dispatchAction('prev')}
-              aria-label="Previous"
-              className="pressable flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-35"
-            >
-              <BackwardIcon size={22} />
-            </button>
-            <button
-              type="button"
-              disabled={!canControl}
-              onClick={() => void handlePlayPause()}
-              aria-label={playback.isPlaying ? 'Pause' : 'Play'}
-              className="pressable flex h-12 w-12 items-center justify-center rounded-full bg-[var(--ink-primary)] text-[var(--bg-canvas)] disabled:opacity-45"
-            >
-              {playback.isPlaying ? <PauseIcon size={22} /> : <PlayIcon size={22} />}
-            </button>
-            <button
-              type="button"
-              disabled={!canControl}
-              onClick={() => void sync.dispatchAction('next')}
-              aria-label="Next"
-              className="pressable flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-35"
-            >
-              <ForwardIcon size={22} />
-            </button>
-          </LiquidGlass>
-        )}
+            <BackwardIcon size={22} />
+          </button>
+          <button
+            type="button"
+            disabled={!canControl}
+            onClick={() => void handlePlayPause()}
+            aria-label={playback.isPlaying ? 'Pause' : 'Play'}
+            className="pressable flex h-12 w-12 items-center justify-center rounded-full bg-[var(--ink-primary)] text-[var(--bg-canvas)] disabled:opacity-45"
+          >
+            {playback.isPlaying ? <PauseIcon size={22} /> : <PlayIcon size={22} />}
+          </button>
+          <button
+            type="button"
+            disabled={!canControl}
+            onClick={() => void sync.dispatchAction('next')}
+            aria-label="Next"
+            className="pressable flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-35"
+          >
+            <ForwardIcon size={22} />
+          </button>
+        </LiquidGlass>
       </div>
     );
   };
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-x-hidden">
-      <AmbientBackdrop
-        roomStage
-        coverUrl={coverUrl}
-        seed={currentTrack?.id || room.code}
-      />
-
-      {/* Hidden synchronized HTML5 audio element */}
-      <audio ref={sync.audioRef} preload="auto" playsInline className="hidden" />
+    <>
+      {audioEl}
+      <div className="relative flex min-h-dvh flex-col overflow-x-clip">
+        <AmbientBackdrop
+          roomStage
+          coverUrl={coverUrl}
+          seed={currentTrack?.id || room.code}
+        />
 
       {/* Surface #1: Floating Top Room Bar (LiquidGlass capsule) */}
       <div className="sticky top-2.5 z-30 mx-auto w-full max-w-[1440px] px-3 sm:top-3 sm:px-6">
@@ -1203,16 +1367,23 @@ export function RoomPlayerView({ code }: { code: string }) {
             ))}
           </div>
 
-          {/* Action error banner */}
-          {sync.lastActionError && (
+          {/* Action / room error banner */}
+          {(sync.lastActionError || roomError) && (
             <div
               role="alert"
               className="mb-3 flex w-full max-w-md items-center justify-between gap-2 rounded-[12px] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-2 text-xs font-medium text-[var(--accent)]"
             >
-              <span>{t.errors[sync.lastActionError] ?? t.errors.NETWORK_ERROR}</span>
+              <span>
+                {sync.lastActionError
+                  ? t.errors[sync.lastActionError] ?? t.errors.NETWORK_ERROR
+                  : roomError}
+              </span>
               <button
                 type="button"
-                onClick={sync.clearActionError}
+                onClick={() => {
+                  sync.clearActionError();
+                  setRoomError(null);
+                }}
                 aria-label={t.cancel}
                 className="pressable -me-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-[var(--bg-hover)]"
               >
@@ -1262,11 +1433,11 @@ export function RoomPlayerView({ code }: { code: string }) {
             <>
               {/* Desktop Lyrics Mode OR Mobile Lyrics Tab */}
               <div
-                className={`h-full w-full justify-center ${
+                className={`h-[calc(100dvh-232px-env(safe-area-inset-bottom))] w-full justify-center lg:h-full ${
                   mobileTab === 'lyrics' ? 'flex' : 'hidden'
                 } ${stageMode === 'lyrics' ? 'lg:flex' : 'lg:hidden'}`}
               >
-                {renderLyricsContent(mobileTab === 'lyrics' && stageMode !== 'lyrics')}
+                {renderLyricsContent()}
               </div>
 
               {/* Player Artwork Mode */}
@@ -1313,9 +1484,11 @@ export function RoomPlayerView({ code }: { code: string }) {
                     </h2>
                     <div className="mt-0.5 flex items-center gap-1.5 text-sm text-[var(--ink-secondary)]">
                       <p className="truncate">
-                        {currentTrack.artist}
+                        <bdi>{currentTrack.artist}</bdi>
                         {currentTrack.album ? (
-                          <span className="text-[var(--ink-tertiary)]"> — {currentTrack.album}</span>
+                          <span className="text-[var(--ink-tertiary)]">
+                            {' '}— <bdi>{currentTrack.album}</bdi>
+                          </span>
                         ) : null}
                       </p>
                       {currentTrack.artist === 'Unknown Artist' && (
@@ -1354,7 +1527,7 @@ export function RoomPlayerView({ code }: { code: string }) {
                     </div>
                   </div>
 
-                  <div className="relative flex shrink-0 items-center">
+                  <div className="flex shrink-0 items-center">
                     <button
                       type="button"
                       onClick={() => void toggleFavorite(currentTrack.id)}
@@ -1366,63 +1539,78 @@ export function RoomPlayerView({ code }: { code: string }) {
                     >
                       <StarIcon size={19} filled={isFav} />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMoreOpen((v) => !v);
-                        setStatsOpen(false);
-                      }}
-                      aria-label="More track options"
-                      className="pressable flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-                    >
-                      <MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />
-                    </button>
+                    <div ref={moreMenuRef} className="relative">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreOpen((v) => {
+                            const next = !v;
+                            if (next) setSpeedOpen(false);
+                            return next;
+                          });
+                          setStatsOpen(false);
+                        }}
+                        aria-label="More track options"
+                        aria-haspopup="menu"
+                        aria-expanded={moreOpen}
+                        className="pressable flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                      >
+                        <MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />
+                      </button>
 
-                    {/* Solid elevated popover (never glass-on-glass) */}
-                    {moreOpen && (
-                      <div className="animate-sheet-enter absolute top-12 end-0 z-30 w-56 overflow-hidden rounded-[16px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] p-1.5 text-xs shadow-xl">
-                        <button
-                          type="button"
-                          onClick={openIdentifyModal}
-                          className="pressable flex min-h-[44px] w-full items-center gap-2.5 rounded-[10px] px-3 text-start font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                      {/* Solid elevated popover (never glass-on-glass) */}
+                      {moreOpen && (
+                        <div
+                          role="menu"
+                          className="animate-sheet-enter absolute top-12 end-0 z-30 w-56 overflow-hidden rounded-[16px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] p-1.5 text-xs shadow-xl"
                         >
-                          <Sparkles className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
-                          <span>{t.identifyTrack}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMoreOpen(false);
-                            setStatsOpen((v) => !v);
-                          }}
-                          className="pressable flex min-h-[44px] w-full items-center gap-2.5 rounded-[10px] px-3 text-start font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
-                        >
-                          <Info className="h-4 w-4 text-[var(--ink-secondary)]" strokeWidth={1.75} />
-                          <span>{t.statsForNerds}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMoreOpen(false);
-                            setStageMode('lyrics');
-                            setMobileTab('lyrics');
-                          }}
-                          className="pressable flex min-h-[44px] w-full items-center gap-2.5 rounded-[10px] px-3 text-start font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
-                        >
-                          <LyricsIcon size={16} className="text-[var(--ink-secondary)]" />
-                          <span>{t.lyrics}</span>
-                        </button>
-                        <a
-                          href={`/api/tracks/${currentTrack.id}/stream`}
-                          download={`${currentTrack.artist} - ${currentTrack.title}`}
-                          onClick={() => setMoreOpen(false)}
-                          className="pressable flex min-h-[44px] w-full items-center gap-2.5 rounded-[10px] px-3 text-start font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
-                        >
-                          <Download className="h-4 w-4 text-[var(--ink-secondary)]" strokeWidth={1.75} />
-                          <span>{t.downloadTrack}</span>
-                        </a>
-                      </div>
-                    )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={openIdentifyModal}
+                            className="pressable flex min-h-[44px] w-full items-center gap-2.5 rounded-[10px] px-3 text-start font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                          >
+                            <Sparkles className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+                            <span>{t.identifyTrack}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMoreOpen(false);
+                              setStatsOpen((v) => !v);
+                            }}
+                            className="pressable flex min-h-[44px] w-full items-center gap-2.5 rounded-[10px] px-3 text-start font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                          >
+                            <Info className="h-4 w-4 text-[var(--ink-secondary)]" strokeWidth={1.75} />
+                            <span>{t.statsForNerds}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMoreOpen(false);
+                              setStageMode('lyrics');
+                              setMobileTab('lyrics');
+                            }}
+                            className="pressable flex min-h-[44px] w-full items-center gap-2.5 rounded-[10px] px-3 text-start font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                          >
+                            <LyricsIcon size={16} className="text-[var(--ink-secondary)]" />
+                            <span>{t.lyrics}</span>
+                          </button>
+                          <a
+                            role="menuitem"
+                            href={`/api/tracks/${currentTrack.id}/stream`}
+                            download={`${currentTrack.artist} - ${currentTrack.title}`}
+                            onClick={() => setMoreOpen(false)}
+                            className="pressable flex min-h-[44px] w-full items-center gap-2.5 rounded-[10px] px-3 text-start font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                          >
+                            <Download className="h-4 w-4 text-[var(--ink-secondary)]" strokeWidth={1.75} />
+                            <span>{t.downloadTrack}</span>
+                          </a>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -1468,7 +1656,7 @@ export function RoomPlayerView({ code }: { code: string }) {
                   className="pressable mt-2.5 flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[12px] border border-[var(--hairline)] px-3.5 text-start hover:bg-[var(--bg-hover)]"
                 >
                   <span
-                    dir={activeLyricLine ? (isRtlText(activeLyricLine) ? 'rtl' : 'ltr') : dir}
+                    dir={activeLyricLine ? (activeLyricIsRtl ? 'rtl' : 'ltr') : dir}
                     className="truncate text-xs font-medium text-[var(--ink-secondary)]"
                   >
                     {activeLyricLine || t.lyrics}
@@ -1548,7 +1736,7 @@ export function RoomPlayerView({ code }: { code: string }) {
                             void commitSeek(Number((e.target as HTMLInputElement).value));
                           }
                         }}
-                        className="livemusic-range absolute inset-0 h-11 w-full opacity-0 hover:opacity-100 active:opacity-100 disabled:cursor-not-allowed"
+                        className="livemusic-range absolute inset-0 h-11 w-full opacity-0 hover:opacity-100 focus-visible:opacity-100 active:opacity-100 disabled:cursor-not-allowed"
                         aria-label="Seek"
                       />
                     </div>
@@ -1654,7 +1842,7 @@ export function RoomPlayerView({ code }: { code: string }) {
                           step={0.01}
                           value={sync.muted ? 0 : sync.volume}
                           onChange={(e) => sync.setVolume(Number(e.target.value))}
-                          className="livemusic-range absolute inset-0 h-11 w-full opacity-0 hover:opacity-100 active:opacity-100"
+                          className="livemusic-range absolute inset-0 h-11 w-full opacity-0 hover:opacity-100 focus-visible:opacity-100 active:opacity-100"
                           aria-label="Volume"
                         />
                       </div>
@@ -1674,22 +1862,35 @@ export function RoomPlayerView({ code }: { code: string }) {
                         <LyricsIcon size={18} />
                       </button>
 
-                      <div className="relative">
+                      <div ref={speedMenuRef} className="relative">
                         <button
                           type="button"
                           disabled={!canControl}
-                          onClick={() => setSpeedOpen((v) => !v)}
+                          onClick={() =>
+                            setSpeedOpen((v) => {
+                              const next = !v;
+                              if (next) setMoreOpen(false);
+                              return next;
+                            })
+                          }
                           aria-label={`${t.speed}: ${playback.playbackRate}x`}
+                          aria-haspopup="menu"
+                          aria-expanded={speedOpen}
                           className="pressable mono-ltr flex h-11 min-w-[48px] items-center justify-center rounded-full px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-35"
                         >
                           {playback.playbackRate}×
                         </button>
                         {speedOpen && (
-                          <div className="animate-sheet-enter absolute bottom-12 right-0 z-30 flex flex-col gap-0.5 rounded-[14px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] p-1 shadow-xl">
+                          <div
+                            role="menu"
+                            className="animate-sheet-enter absolute bottom-12 right-0 z-30 flex flex-col gap-0.5 rounded-[14px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] p-1 shadow-xl"
+                          >
                             {SPEED_OPTIONS.map((rate) => (
                               <button
                                 key={rate}
                                 type="button"
+                                role="menuitemradio"
+                                aria-checked={playback.playbackRate === rate}
                                 onClick={() => {
                                   setSpeedOpen(false);
                                   void sync.dispatchAction('set_rate', { playbackRate: rate });
@@ -1731,11 +1932,13 @@ export function RoomPlayerView({ code }: { code: string }) {
 
         {/* Session Ledger Sidebar — Unboxed matte editorial column (zero glass box) */}
         <aside
-          className={`flex-col lg:flex lg:h-[calc(100dvh-104px)] lg:border-s lg:border-[var(--hairline)] lg:ps-6 ${
+          className={`flex-col ${
             mobileTab === 'queue' || mobileTab === 'social'
-              ? 'flex min-h-[calc(100dvh-220px)]'
+              ? currentTrack
+                ? 'flex h-[calc(100dvh-232px-env(safe-area-inset-bottom))]'
+                : 'flex h-[calc(100dvh-168px-env(safe-area-inset-bottom))]'
               : 'hidden'
-          }`}
+          } lg:flex lg:h-[calc(100dvh-104px)] lg:border-s lg:border-[var(--hairline)] lg:ps-6`}
         >
           {/* Liquid Sliding Tabs */}
           <div className={`pb-3 ${mobileTab === 'queue' ? 'hidden lg:block' : 'block'}`}>
@@ -1808,7 +2011,7 @@ export function RoomPlayerView({ code }: { code: string }) {
           </div>
 
           {/* Tab Body */}
-          <div className="soft-scroll flex-1 overflow-y-auto py-1">
+          <div className="soft-scroll min-h-0 flex-1 overflow-y-auto py-1">
             {(sideTab === 'queue' || mobileTab === 'queue') &&
               !(mobileTab === 'social' && sideTab !== 'queue') && (
                 <div className="flex h-full flex-col">
@@ -1849,73 +2052,66 @@ export function RoomPlayerView({ code }: { code: string }) {
                         return (
                           <div
                             key={`${track.id}-${idx}`}
-                            className={`flex min-h-[64px] items-center gap-2.5 py-2 ${
-                              isCurrent ? 'bg-[var(--accent-soft)] -mx-2 px-2 rounded-[12px]' : ''
+                            className={`flex min-h-[64px] items-center gap-2.5 px-2 py-2 ${
+                              isCurrent ? 'rounded-[12px] bg-[var(--accent-soft)]' : ''
                             }`}
                           >
                             <button
                               type="button"
                               disabled={!canControl}
+                              aria-label={`${t.playNow}: ${track.title} — ${track.artist}`}
                               onClick={() =>
                                 void sync.dispatchAction('play', {
                                   trackId: track.id,
                                   positionSec: 0,
                                 })
                               }
-                              className="pressable relative h-11 w-11 shrink-0 overflow-hidden rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-subtle)] disabled:cursor-default"
+                              className="pressable flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 text-start disabled:cursor-default"
                             >
-                              {track.coverFile ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={`/api/tracks/${track.id}/cover`}
-                                  alt={track.title}
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : (
-                                <div className="flex h-full w-full items-center justify-center text-[var(--ink-tertiary)]">
-                                  <Music className="h-4 w-4" strokeWidth={1.75} />
-                                </div>
-                              )}
-                              {isCurrent && playback.isPlaying && (
-                                <div className="absolute inset-0 flex items-center justify-center bg-black/45">
-                                  <div className="media-ltr flex h-3.5 items-end gap-[2px]">
-                                    <span className="eq-bar h-2.5 w-[2px] rounded-full bg-white" />
-                                    <span
-                                      className="eq-bar h-3.5 w-[2px] rounded-full bg-white"
-                                      style={{ animationDelay: '0.2s' }}
-                                    />
-                                    <span
-                                      className="eq-bar h-2 w-[2px] rounded-full bg-white"
-                                      style={{ animationDelay: '0.4s' }}
-                                    />
+                              <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-subtle)]">
+                                {track.coverFile ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={`/api/tracks/${track.id}/cover?v=${encodeURIComponent(track.coverFile)}`}
+                                    alt=""
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center text-[var(--ink-tertiary)]">
+                                    <Music className="h-4 w-4" strokeWidth={1.75} />
                                   </div>
-                                </div>
-                              )}
-                            </button>
+                                )}
+                                {isCurrent && playback.isPlaying && (
+                                  <div className="absolute inset-0 flex items-center justify-center bg-black/45">
+                                    <div className="media-ltr flex h-3.5 items-end gap-[2px]">
+                                      <span className="eq-bar h-2.5 w-[2px] rounded-full bg-white" />
+                                      <span
+                                        className="eq-bar h-3.5 w-[2px] rounded-full bg-white"
+                                        style={{ animationDelay: '0.2s' }}
+                                      />
+                                      <span
+                                        className="eq-bar h-2 w-[2px] rounded-full bg-white"
+                                        style={{ animationDelay: '0.4s' }}
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
 
-                            <button
-                              type="button"
-                              disabled={!canControl}
-                              onClick={() =>
-                                void sync.dispatchAction('play', {
-                                  trackId: track.id,
-                                  positionSec: 0,
-                                })
-                              }
-                              className="min-h-[44px] min-w-0 flex-1 text-start disabled:cursor-default"
-                            >
-                              <p
-                                className={`truncate text-xs font-semibold ${
-                                  isCurrent ? 'text-[var(--accent)]' : 'text-[var(--ink-primary)]'
-                                }`}
-                              >
-                                {track.title}
-                              </p>
-                              <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--ink-secondary)]">
-                                <span className="truncate">{track.artist}</span>
-                                <span className="mono-ltr shrink-0 text-[var(--ink-tertiary)]">
-                                  {formatClock(track.duration)}
-                                </span>
+                              <div className="min-w-0 flex-1">
+                                <p
+                                  className={`truncate text-xs font-semibold ${
+                                    isCurrent ? 'text-[var(--accent)]' : 'text-[var(--ink-primary)]'
+                                  }`}
+                                >
+                                  {track.title}
+                                </p>
+                                <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--ink-secondary)]">
+                                  <span className="truncate">{track.artist}</span>
+                                  <span className="mono-ltr shrink-0 text-[var(--ink-tertiary)]">
+                                    {formatClock(track.duration)}
+                                  </span>
+                                </div>
                               </div>
                             </button>
 
@@ -2124,8 +2320,8 @@ export function RoomPlayerView({ code }: { code: string }) {
                                 />
                               )}
                             </div>
-                            <p className="mono-ltr truncate text-start text-[11px] text-[var(--ink-tertiary)]">
-                              @{member.username}
+                            <p className="truncate text-start text-[11px] text-[var(--ink-tertiary)]">
+                              <span className="mono-ltr inline-block">@{member.username}</span>
                             </p>
                           </div>
                         </div>
@@ -2151,7 +2347,7 @@ export function RoomPlayerView({ code }: { code: string }) {
           {/* Chat composer anchored at bottom when Chat tab active */}
           {((sideTab === 'chat' && mobileTab !== 'queue') ||
             (mobileTab === 'social' && sideTab !== 'members')) && (
-            <div className="border-t border-[var(--hairline)] pt-3">
+            <div className="shrink-0 border-t border-[var(--hairline)] pt-3">
               <div className="media-ltr mb-2 flex items-center justify-between">
                 {QUICK_REACTIONS.map((emoji) => (
                   <button
@@ -2172,6 +2368,7 @@ export function RoomPlayerView({ code }: { code: string }) {
                   value={chatText}
                   onChange={(e) => setChatText(e.target.value)}
                   placeholder={t.chatPlaceholder}
+                  aria-label={t.chatPlaceholder}
                   className="h-11 min-w-0 flex-1 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-4 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <button
@@ -2276,7 +2473,8 @@ export function RoomPlayerView({ code }: { code: string }) {
                 if (next === 'social') {
                   if (sideTab === 'queue') setSideTab('chat');
                   setUnreadChat(0);
-                  lastSeenMsgCountRef.current = snapshot.messages.length;
+                  const msgs = snapshot.messages;
+                  lastSeenMessageIdRef.current = msgs.length > 0 ? msgs[msgs.length - 1].id : null;
                 }
               }}
               options={[
@@ -2326,6 +2524,9 @@ export function RoomPlayerView({ code }: { code: string }) {
       {/* Track Identification Modal Sheet (plain scrim parent so LiquidGlass refracts stage) */}
       {identifyOpen && currentTrack && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="identify-track-title"
           className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--bg-scrim)] p-2 sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIdentifyOpen(false);
@@ -2342,7 +2543,10 @@ export function RoomPlayerView({ code }: { code: string }) {
             <div className="flex shrink-0 items-center justify-between border-b border-[var(--hairline)] px-5 py-3.5">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
-                <h3 className="text-sm font-bold text-[var(--ink-primary)] sm:text-base">
+                <h3
+                  id="identify-track-title"
+                  className="text-sm font-bold text-[var(--ink-primary)] sm:text-base"
+                >
                   {t.identifyTrack}
                 </h3>
               </div>
@@ -2369,6 +2573,7 @@ export function RoomPlayerView({ code }: { code: string }) {
                   value={identifyQuery}
                   onChange={(e) => setIdentifyQuery(e.target.value)}
                   placeholder={t.identifySearchPlaceholder}
+                  aria-label={t.identifySearchPlaceholder}
                   className="h-11 min-w-0 flex-1 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <button
@@ -2397,7 +2602,10 @@ export function RoomPlayerView({ code }: { code: string }) {
                   <span>{t.identifying}</span>
                 </div>
               ) : identifyMessage ? (
-                <p className="border-y border-[var(--hairline)] py-8 text-center text-xs text-[var(--ink-secondary)]">
+                <p
+                  role="alert"
+                  className="border-y border-[var(--hairline)] py-8 text-center text-xs text-[var(--ink-secondary)]"
+                >
                   {identifyMessage}
                 </p>
               ) : (
@@ -2423,8 +2631,12 @@ export function RoomPlayerView({ code }: { code: string }) {
                           {cand.title}
                         </p>
                         <p className="truncate text-[11px] text-[var(--ink-secondary)]">
-                          {cand.artist}
-                          {cand.album ? ` · ${cand.album}` : ''}
+                          <bdi>{cand.artist}</bdi>
+                          {cand.album ? (
+                            <>
+                              {' '}· <bdi>{cand.album}</bdi>
+                            </>
+                          ) : null}
                         </p>
                         <div className="mt-1 flex items-center gap-2 text-[10px] text-[var(--ink-tertiary)]">
                           <span className="mono-ltr font-semibold text-[var(--accent)]">
@@ -2463,6 +2675,7 @@ export function RoomPlayerView({ code }: { code: string }) {
         roomCode={room.code}
         onTrackAddedToRoom={handleAddLibraryTrack}
       />
-    </div>
+      </div>
+    </>
   );
 }

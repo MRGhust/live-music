@@ -152,7 +152,7 @@ export interface LiquidGlassProps {
  *   cleanly to frosted blur + directional specular rim.
  * - `prefers-reduced-transparency: reduce`: solid elevated surface, zero filter/blur.
  */
-export function LiquidGlass({
+export const LiquidGlass = React.memo(function LiquidGlass({
   children,
   className = '',
   style,
@@ -194,10 +194,13 @@ export function LiquidGlass({
     if (!el || reducedTransparency) return;
 
     const update = () => {
-      const rect = el.getBoundingClientRect();
-      // Quantize to 4px steps so micro-layout ticks never churn canvas maps
-      const qw = Math.round(rect.width / 4) * 4;
-      const qh = Math.round(rect.height / 4) * 4;
+      // Measure untransformed layout box so CSS scale animations (e.g. animate-sheet-enter)
+      // never permanently shrink the SVG filter region, and ceil to 4px steps so right/bottom
+      // edges are never clipped.
+      const rawW = el.offsetWidth || el.getBoundingClientRect().width;
+      const rawH = el.offsetHeight || el.getBoundingClientRect().height;
+      const qw = Math.ceil(rawW / 4) * 4;
+      const qh = Math.ceil(rawH / 4) * 4;
       if (qw < 24 || qh < 24) return;
       setGeom((prev) => (prev.w === qw && prev.h === qh ? prev : { w: qw, h: qh }));
     };
@@ -214,12 +217,13 @@ export function LiquidGlass({
     // Generate SDF map when Chromium live refraction OR mirror layer refraction is active
     if (engine !== 'chromium' && !mirrorCoverUrl) return;
 
-    // Scale down large sheets by max 720px to keep memory tiny on mid-range phones
-    const mapScale = Math.min(1, 720 / Math.max(geom.w, geom.h));
+    // Generate at 0.5x scale (max 360px) to cut canvas/PNG encode cost ~4x;
+    // feImage stretches smoothly across the full filter region via preserveAspectRatio="none".
+    const mapScale = Math.min(0.5, 360 / Math.max(geom.w, geom.h));
     const mw = Math.max(24, Math.round(geom.w * mapScale));
     const mh = Math.max(24, Math.round(geom.h * mapScale));
     const mr = Math.round(Math.min(radius, Math.min(geom.w, geom.h) / 2) * mapScale);
-    const mb = Math.round(bevel * mapScale);
+    const mb = Math.max(4, Math.round(bevel * mapScale));
 
     const uri = buildRoundedRectSdfMap(mw, mh, mr, mb);
     setMapUri(uri);
@@ -350,7 +354,7 @@ export function LiquidGlass({
         role={role}
         aria-label={ariaLabel}
         onClick={onClick}
-        className={`relative ${useMirrorRefract ? 'overflow-hidden' : ''} ${className}`}
+        className={`relative ${className}`}
         style={glassStyle}
       >
         {/* Safari / Firefox fallback refraction mirror over Room artwork canvas */}
@@ -361,14 +365,14 @@ export function LiquidGlass({
             style={{
               borderRadius: clampedRadius,
               filter: `url(#${filterId})`,
-              opacity: 0.42,
+              opacity: 0.28,
             }}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={mirrorCoverUrl}
               alt=""
-              className="h-full w-full scale-125 object-cover blur-[18px]"
+              className="h-full w-full scale-110 object-cover"
             />
           </div>
         )}
@@ -376,4 +380,4 @@ export function LiquidGlass({
       </Tag>
     </>
   );
-}
+});

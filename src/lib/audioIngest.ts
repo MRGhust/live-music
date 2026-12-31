@@ -6,6 +6,7 @@ import dns from 'dns/promises';
 import { getDb } from './db';
 import { fetchBestLyrics } from './lyricsEngine';
 import { getRealtimeHub } from './realtime';
+import { checkRoomAccess } from './roomAuth';
 import { getDataPaths } from './storage';
 import {
   cleanMusicText,
@@ -273,6 +274,7 @@ export async function ingestAudioBuffer(options: {
   sourceUrl?: string;
   roomCode?: string | null;
   playNow?: boolean;
+  req?: Request;
 }): Promise<Track> {
   const { audioDir, coversDir } = getDataPaths();
   const trackId = crypto.randomUUID();
@@ -480,13 +482,23 @@ export async function ingestAudioBuffer(options: {
   const targetCode = options.roomCode?.trim().toUpperCase();
   if (targetCode) {
     const room = db.getRoomByCode(targetCode);
-    if (room && (room.controlMode === 'collaborative' || room.hostId === options.user.id)) {
+    const hasRoomAccess = room
+      ? options.req
+        ? checkRoomAccess(room, options.user, options.req).allowed
+        : !room.passcodeHash || room.hostId === options.user.id
+      : false;
+    if (
+      room &&
+      hasRoomAccess &&
+      (room.controlMode === 'collaborative' || room.hostId === options.user.id)
+    ) {
       room.queue.push(track.id);
       const now = Date.now();
       let playbackChanged = false;
-      if (options.playNow || !room.playback.currentTrackId) {
+      const wasEmpty = !room.playback.currentTrackId;
+      if (options.playNow || wasEmpty) {
         room.playback.currentTrackId = track.id;
-        room.playback.isPlaying = Boolean(options.playNow || !room.playback.currentTrackId);
+        room.playback.isPlaying = Boolean(options.playNow || wasEmpty);
         room.playback.anchorPositionSec = 0;
         room.playback.anchorServerTimeMs = room.playback.isPlaying ? now + 220 : now;
         room.playback.lastAction = 'track_change';

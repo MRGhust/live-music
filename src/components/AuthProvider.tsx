@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { PublicUser } from '@/lib/types';
 
 interface AuthContextValue {
@@ -60,8 +60,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const contextValue = useMemo<AuthContextValue>(
+    () => ({ user, loading, refresh, setUser, logout, toggleFavorite }),
+    [user, loading, refresh, logout, toggleFavorite]
+  );
+
   return (
-    <AuthContext.Provider value={{ user, loading, refresh, setUser, logout, toggleFavorite }}>
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

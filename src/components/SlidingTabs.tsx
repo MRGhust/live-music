@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLanguage } from '@/lib/i18n';
 
 export interface SlidingTabOption<T extends string> {
   value: T;
@@ -28,6 +29,8 @@ export function SlidingTabs<T extends string>({
   compact?: boolean;
   dirOverride?: 'ltr' | 'rtl';
 }) {
+  const { dir, lang } = useLanguage();
+  const effectiveDir = dirOverride ?? dir;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [indicator, setIndicator] = useState<{
@@ -50,29 +53,67 @@ export function SlidingTabs<T extends string>({
       if (!container || !btn) return;
       const cRect = container.getBoundingClientRect();
       const bRect = btn.getBoundingClientRect();
-      setIndicator({
-        left: bRect.left - cRect.left,
-        width: bRect.width,
-        ready: true,
-      });
+      const left = bRect.left - cRect.left - container.clientLeft;
+      const width = bRect.width;
+      setIndicator((prev) =>
+        prev.ready && Math.abs(prev.left - left) < 0.5 && Math.abs(prev.width - width) < 0.5
+          ? prev
+          : { left, width, ready: true }
+      );
     };
 
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
+    // Re-measure on next frame after dir/lang flip so DOM direction updates settle
+    const rafId = window.requestAnimationFrame(measure);
+    if (typeof ResizeObserver === 'undefined') {
+      return () => window.cancelAnimationFrame(rafId);
+    }
     const ro = new ResizeObserver(measure);
     if (containerRef.current) ro.observe(containerRef.current);
-    return () => ro.disconnect();
-  }, [activeIdx, options.length]);
+    const activeBtn = buttonRefs.current[activeIdx];
+    if (activeBtn) ro.observe(activeBtn);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [activeIdx, options.length, effectiveDir, lang]);
 
   useEffect(() => {
-    if (prevIdxRef.current !== -1 && prevIdxRef.current !== activeIdx) {
+    const prev = prevIdxRef.current;
+    prevIdxRef.current = activeIdx;
+    if (prev !== -1 && prev !== activeIdx) {
       setStretching(true);
       const timer = setTimeout(() => setStretching(false), 180);
       return () => clearTimeout(timer);
     }
-    prevIdxRef.current = activeIdx;
     return undefined;
   }, [activeIdx]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    if (options.length <= 1) return;
+    const isRtl = effectiveDir === 'rtl';
+    let nextIdx: number | null = null;
+
+    if (e.key === 'ArrowRight') {
+      nextIdx = isRtl
+        ? (idx - 1 + options.length) % options.length
+        : (idx + 1) % options.length;
+    } else if (e.key === 'ArrowLeft') {
+      nextIdx = isRtl
+        ? (idx + 1) % options.length
+        : (idx - 1 + options.length) % options.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = options.length - 1;
+    }
+
+    if (nextIdx !== null) {
+      e.preventDefault();
+      onChange(options[nextIdx].value);
+      buttonRefs.current[nextIdx]?.focus();
+    }
+  };
 
   const outerClasses =
     variant === 'bare'
@@ -98,7 +139,9 @@ export function SlidingTabs<T extends string>({
       {indicator.ready && (
         <span
           aria-hidden="true"
-          className={`pointer-events-none absolute top-1 bottom-1 left-0 rounded-full ${pillClasses}`}
+          className={`pointer-events-none absolute left-0 rounded-full ${
+            variant === 'bare' ? 'inset-y-0' : 'top-1 bottom-1'
+          } ${pillClasses}`}
           style={{
             width: `${indicator.width}px`,
             transform: `translate3d(${indicator.left}px, 0, 0) scaleX(${stretching ? 1.07 : 1})`,
@@ -123,8 +166,10 @@ export function SlidingTabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={selected}
+            tabIndex={selected ? 0 : -1}
             aria-label={opt.ariaLabel}
             onClick={() => onChange(opt.value)}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
             className={`pressable relative z-10 flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full font-semibold transition-colors ${
               compact ? 'px-2.5 text-[11px]' : 'px-3 text-xs'
             } ${selected ? activeText : inactiveText}`}

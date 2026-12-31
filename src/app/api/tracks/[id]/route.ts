@@ -59,9 +59,25 @@ export async function PATCH(
     }
 
     if (body.coverUrl && typeof body.coverUrl === 'string') {
-      const downloaded = await downloadCoverArt(body.coverUrl, getDataPaths().coversDir, track.id);
+      const coversDir = getDataPaths().coversDir;
+      const previousCover = track.coverFile;
+      const downloaded = await downloadCoverArt(
+        body.coverUrl,
+        coversDir,
+        `${track.id}-${Date.now()}`
+      );
       if (downloaded) {
         patch.coverFile = downloaded;
+        if (previousCover && previousCover !== downloaded) {
+          const oldCoverPath = safeJoinWithin(coversDir, previousCover);
+          if (oldCoverPath && fs.existsSync(oldCoverPath)) {
+            try {
+              fs.unlinkSync(oldCoverPath);
+            } catch {
+              // ignore cleanup failure
+            }
+          }
+        }
       }
     }
 

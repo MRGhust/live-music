@@ -244,35 +244,63 @@ export async function downloadYouTubeMusicAudio(
             ? '.mp3'
             : '.m4a';
 
-      const stream = await yt.download(cleanId, {
-        type: 'audio',
-        quality: 'best',
-        format: 'any',
-        client,
-      });
+      const stream =
+        typeof (info as { download?: unknown }).download === 'function'
+          ? await (
+              info as unknown as {
+                download: (opts: {
+                  type: 'audio';
+                  quality: 'best';
+                  format: 'any';
+                }) => Promise<ReadableStream<Uint8Array>>;
+              }
+            ).download({
+              type: 'audio',
+              quality: 'best',
+              format: 'any',
+            })
+          : await yt.download(cleanId, {
+              type: 'audio',
+              quality: 'best',
+              format: 'any',
+              client,
+            });
 
       const reader = stream.getReader();
       const chunks: Uint8Array[] = [];
       let total = 0;
-      const startedAt = Date.now();
+      const deadline = Date.now() + DOWNLOAD_TIMEOUT_MS;
 
       try {
         while (true) {
-          if (Date.now() - startedAt > DOWNLOAD_TIMEOUT_MS) {
-            await reader.cancel();
+          const remainingMs = deadline - Date.now();
+          if (remainingMs <= 0) {
+            await reader.cancel().catch(() => undefined);
             throw new Error('YTM_TIMEOUT');
           }
-          const { done, value } = await reader.read();
+          let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+          const readResult = await Promise.race([
+            reader.read(),
+            new Promise<never>((_, reject) => {
+              timeoutHandle = setTimeout(() => reject(new Error('YTM_TIMEOUT')), remainingMs);
+            }),
+          ]).finally(() => {
+            if (timeoutHandle) clearTimeout(timeoutHandle);
+          });
+          const { done, value } = readResult;
           if (done) break;
           if (value && value.byteLength > 0) {
             total += value.byteLength;
             if (total > MAX_YTM_DOWNLOAD_BYTES) {
-              await reader.cancel();
+              await reader.cancel().catch(() => undefined);
               throw new Error('FILE_TOO_LARGE');
             }
             chunks.push(value);
           }
         }
+      } catch (readErr) {
+        await reader.cancel().catch(() => undefined);
+        throw readErr;
       } finally {
         reader.releaseLock();
       }

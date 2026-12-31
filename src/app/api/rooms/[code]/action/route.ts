@@ -172,7 +172,7 @@ export async function POST(
         room.playback.lastAction = trackChanged ? 'track_change' : 'play';
         room.playback.version += 1;
         room.updatedAt = now;
-        db.saveImmediate();
+        db.scheduleSave();
         broadcastQueueAndPlayback(false, true);
         break;
       }
@@ -190,7 +190,7 @@ export async function POST(
         room.playback.lastAction = 'pause';
         room.playback.version += 1;
         room.updatedAt = now;
-        db.saveImmediate();
+        db.scheduleSave();
         broadcastQueueAndPlayback(false, true);
         break;
       }
@@ -210,7 +210,7 @@ export async function POST(
         room.playback.lastAction = 'seek';
         room.playback.version += 1;
         room.updatedAt = now;
-        db.saveImmediate();
+        db.scheduleSave();
         broadcastQueueAndPlayback(false, true);
         break;
       }
@@ -224,7 +224,7 @@ export async function POST(
         room.playback.lastAction = 'track_change';
         room.playback.version += 1;
         room.updatedAt = now;
-        db.saveImmediate();
+        db.scheduleSave();
         broadcastQueueAndPlayback(false, true);
         break;
       }
@@ -246,7 +246,7 @@ export async function POST(
         }
         room.playback.version += 1;
         room.updatedAt = now;
-        db.saveImmediate();
+        db.scheduleSave();
         broadcastQueueAndPlayback(false, true);
         break;
       }
@@ -281,7 +281,7 @@ export async function POST(
         }
         room.playback.version += 1;
         room.updatedAt = now;
-        db.saveImmediate();
+        db.scheduleSave();
         broadcastQueueAndPlayback(false, true);
         break;
       }
@@ -294,7 +294,7 @@ export async function POST(
         room.playback.repeatMode = mode;
         room.playback.version += 1;
         room.updatedAt = now;
-        db.saveImmediate();
+        db.scheduleSave();
         broadcastQueueAndPlayback(false, true);
         break;
       }
@@ -303,7 +303,7 @@ export async function POST(
         room.playback.shuffle = !room.playback.shuffle;
         room.playback.version += 1;
         room.updatedAt = now;
-        db.saveImmediate();
+        db.scheduleSave();
         broadcastQueueAndPlayback(false, true);
         break;
       }
@@ -321,7 +321,7 @@ export async function POST(
         room.playback.lastAction = 'rate';
         room.playback.version += 1;
         room.updatedAt = now;
-        db.saveImmediate();
+        db.scheduleSave();
         broadcastQueueAndPlayback(false, true);
         break;
       }
@@ -334,9 +334,10 @@ export async function POST(
         }
         room.queue.push(trackId);
         let playbackChanged = false;
-        if (body.playNow || !room.playback.currentTrackId) {
+        const wasEmpty = !room.playback.currentTrackId;
+        if (body.playNow || wasEmpty) {
           room.playback.currentTrackId = trackId;
-          room.playback.isPlaying = Boolean(body.playNow || !room.playback.currentTrackId);
+          room.playback.isPlaying = Boolean(body.playNow || wasEmpty);
           room.playback.anchorPositionSec = 0;
           room.playback.anchorServerTimeMs = room.playback.isPlaying ? now + PLAY_LEAD_MS : now;
           room.playback.lastAction = 'track_change';
@@ -344,7 +345,7 @@ export async function POST(
           playbackChanged = true;
         }
         room.updatedAt = now;
-        db.saveImmediate();
+        db.scheduleSave();
         broadcastQueueAndPlayback(true, playbackChanged);
 
         const sysMsg = db.appendRoomMessage(room, {
@@ -361,11 +362,14 @@ export async function POST(
 
       case 'queue_remove': {
         let removedId: string | null = null;
+        let removedIdx = -1;
         if (typeof body.index === 'number' && body.index >= 0 && body.index < room.queue.length) {
+          removedIdx = body.index;
           removedId = room.queue.splice(body.index, 1)[0] ?? null;
         } else if (body.trackId) {
           const idx = room.queue.indexOf(body.trackId);
           if (idx !== -1) {
+            removedIdx = idx;
             removedId = room.queue.splice(idx, 1)[0] ?? null;
           }
         }
@@ -374,7 +378,9 @@ export async function POST(
         }
         let playbackChanged = false;
         if (room.playback.currentTrackId === removedId && !room.queue.includes(removedId)) {
-          room.playback.currentTrackId = room.queue[0] ?? null;
+          const nextIdx =
+            room.queue.length > 0 ? Math.min(Math.max(0, removedIdx), room.queue.length - 1) : -1;
+          room.playback.currentTrackId = nextIdx >= 0 ? room.queue[nextIdx] : null;
           room.playback.isPlaying = Boolean(room.playback.currentTrackId && room.playback.isPlaying);
           room.playback.anchorPositionSec = 0;
           room.playback.anchorServerTimeMs = room.playback.isPlaying ? now + PLAY_LEAD_MS : now;
@@ -383,7 +389,7 @@ export async function POST(
           playbackChanged = true;
         }
         room.updatedAt = now;
-        db.saveImmediate();
+        db.scheduleSave();
         broadcastQueueAndPlayback(true, playbackChanged);
         break;
       }

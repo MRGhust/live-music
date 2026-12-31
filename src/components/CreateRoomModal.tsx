@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Crown, Globe, Loader2, Lock, Users, X } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n';
 import type { RoomControlMode, RoomSnapshot } from '@/lib/types';
@@ -24,6 +24,15 @@ export function CreateRoomModal({
   const [passcode, setPasscode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, submitting, onClose]);
 
   if (!open) return null;
 
@@ -65,9 +74,12 @@ export function CreateRoomModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="create-room-title"
       className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--bg-scrim)] p-2 sm:items-center sm:p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !submitting) onClose();
       }}
     >
       <LiquidGlass
@@ -76,10 +88,12 @@ export function CreateRoomModal({
         strength={20}
         frost={14}
         strong
-        className="animate-sheet-enter max-h-[92dvh] w-full max-w-lg overflow-y-auto p-5 pb-safe sm:p-6"
+        className="animate-sheet-enter soft-scroll max-h-[92dvh] w-full max-w-lg overflow-y-auto p-5 pb-safe sm:p-6"
       >
         <div className="mb-5 flex items-center justify-between gap-3">
-          <h3 className="text-lg font-bold text-[var(--ink-primary)]">{t.createRoom}</h3>
+          <h3 id="create-room-title" className="text-lg font-bold text-[var(--ink-primary)]">
+            {t.createRoom}
+          </h3>
           <button
             type="button"
             onClick={onClose}

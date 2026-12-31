@@ -13,7 +13,7 @@ import React from 'react';
  *   theme-calibrated scrim for >= 4.5:1 foreground contrast. When idle, shows
  *   subtle concentric vinyl groove hairlines.
  */
-export function AmbientBackdrop({
+export const AmbientBackdrop = React.memo(function AmbientBackdrop({
   coverUrl,
   roomStage = false,
 }: {
@@ -34,13 +34,13 @@ export function AmbientBackdrop({
           <img
             src={coverUrl}
             alt=""
-            className="absolute -top-[16%] -start-[10%] h-[80vh] w-[76vw] max-w-[1020px] object-cover opacity-75 blur-[14px] saturate-[1.3]"
+            className="absolute -top-[16%] -start-[10%] h-[80vh] w-[76vw] max-w-[1020px] object-cover opacity-55 blur-[14px] saturate-[1.3]"
           />
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={coverUrl}
             alt=""
-            className="absolute -bottom-[18%] -end-[10%] h-[74vh] w-[66vw] max-w-[900px] rotate-180 object-cover opacity-65 blur-[18px] saturate-[1.3]"
+            className="absolute -bottom-[18%] -end-[10%] h-[74vh] w-[66vw] max-w-[900px] rotate-180 object-cover opacity-45 blur-[18px] saturate-[1.3]"
           />
           <div
             className="absolute inset-0"
@@ -64,4 +64,4 @@ export function AmbientBackdrop({
       <div className="grain-overlay absolute inset-0" />
     </div>
   );
-}
+});

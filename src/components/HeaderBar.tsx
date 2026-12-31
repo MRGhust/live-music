@@ -68,7 +68,7 @@ export function HeaderBar({
           <button
             type="button"
             onClick={() => setLang(lang === 'fa' ? 'en' : 'fa')}
-            aria-label="Switch language"
+            aria-label={lang === 'fa' ? 'تغییر زبان' : 'Switch language'}
             className="pressable flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--ink-primary)] sm:hidden"
           >
             {lang === 'fa' ? 'EN' : 'فا'}
@@ -78,7 +78,7 @@ export function HeaderBar({
           <div
             className="media-ltr hidden shrink-0 items-center rounded-full bg-[var(--bg-subtle)] p-0.5 text-xs font-semibold sm:flex"
             role="group"
-            aria-label="Language"
+            aria-label={lang === 'fa' ? 'زبان' : 'Language'}
           >
             <button
               type="button"
@@ -126,14 +126,14 @@ export function HeaderBar({
                 title={t.signOut}
                 className="pressable flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
-                <LogOut className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                <LogOut className="h-[18px] w-[18px] rtl:-scale-x-100" strokeWidth={1.75} />
               </button>
             </div>
           ) : (
             <button
               type="button"
               onClick={onOpenAuth}
-              className="pressable flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-3.5 text-xs font-semibold text-[var(--bg-canvas)] hover:opacity-92 sm:gap-2 sm:px-4"
+              className="pressable flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-3.5 text-xs font-semibold text-[var(--bg-canvas)] hover:opacity-90 sm:gap-2 sm:px-4"
             >
               <UserIcon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
               <span className="whitespace-nowrap">{t.signIn}</span>

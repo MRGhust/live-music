@@ -25,15 +25,21 @@ function stripInlineWordTimestamps(line: string): string {
     .trim();
 }
 
-export function parseLrc(raw: string | null | undefined): { synced: boolean; lines: LrcLine[] } {
+export interface ParsedLrcLine extends LrcLine {
+  isRtl?: boolean;
+}
+
+const SYNCED_LINE_FAST_REGEX = /\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]\s*\S/;
+
+export function parseLrc(raw: string | null | undefined): { synced: boolean; lines: ParsedLrcLine[] } {
   if (!raw || !raw.trim()) {
     return { synced: false, lines: [] };
   }
 
   const rawLines = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   let offsetSec = 0;
-  const timedLines: LrcLine[] = [];
-  const plainLines: LrcLine[] = [];
+  const timedLines: ParsedLrcLine[] = [];
+  const plainLines: ParsedLrcLine[] = [];
 
   for (const rawLine of rawLines) {
     const trimmed = rawLine.trim();
@@ -57,6 +63,7 @@ export function parseLrc(raw: string | null | undefined): { synced: boolean; lin
       const cleanedText = stripInlineWordTimestamps(
         trimmed.replace(TIMESTAMP_REGEX, '')
       );
+      const lineIsRtl = cleanedText ? isRtlText(cleanedText) : false;
       for (const m of matches) {
         const min = Number(m[1]);
         const sec = Number(m[2]);
@@ -67,16 +74,16 @@ export function parseLrc(raw: string | null | undefined): { synced: boolean; lin
             : Number(fracRaw) / Math.pow(10, fracRaw.length);
         const timeSec = Math.max(0, min * 60 + sec + frac + offsetSec);
         if (cleanedText) {
-          timedLines.push({ timeSec, text: cleanedText });
+          timedLines.push({ timeSec, text: cleanedText, isRtl: lineIsRtl });
         } else {
           // Preserve empty timestamp markers so UI can recognize instrumental pauses
-          timedLines.push({ timeSec, text: '', isInstrumental: true });
+          timedLines.push({ timeSec, text: '', isInstrumental: true, isRtl: false });
         }
       }
     } else {
       const cleaned = stripInlineWordTimestamps(trimmed);
       if (cleaned) {
-        plainLines.push({ timeSec: -1, text: cleaned });
+        plainLines.push({ timeSec: -1, text: cleaned, isRtl: isRtlText(cleaned) });
       }
     }
   }
@@ -84,7 +91,7 @@ export function parseLrc(raw: string | null | undefined): { synced: boolean; lin
   if (timedLines.some((l) => !l.isInstrumental && l.text)) {
     timedLines.sort((a, b) => a.timeSec - b.timeSec);
     // Collapse consecutive empty instrumental markers and compute gapBeforeSec
-    const result: LrcLine[] = [];
+    const result: ParsedLrcLine[] = [];
     for (let i = 0; i < timedLines.length; i += 1) {
       const line = timedLines[i];
       if (line.isInstrumental) {
@@ -131,7 +138,7 @@ export function findActiveLyricIndex(
 
 export function isSyncedLrc(raw: string | null | undefined): boolean {
   if (!raw) return false;
-  return parseLrc(raw).synced;
+  return SYNCED_LINE_FAST_REGEX.test(raw);
 }
 
 export function formatLrcPreview(raw: string | null | undefined, maxLines = 2): string {

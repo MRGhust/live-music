@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Disc3,
@@ -89,25 +89,60 @@ export function AddMusicModal({
   const [importing, setImporting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const fetchLibrary = useCallback(async (search = '') => {
-    setLoadingLib(true);
-    try {
-      const qs = search.trim() ? `?q=${encodeURIComponent(search.trim())}` : '';
-      const res = await fetch(`/api/tracks${qs}`, { cache: 'no-store' });
-      if (res.ok) {
-        const data = (await res.json()) as { tracks: Track[] };
-        setTracks(data.tracks ?? []);
-      }
-    } catch {
-      // ignore
-    } finally {
-      setLoadingLib(false);
+  const isBusy = uploading || importing || ytmImportingId !== null;
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
     }
   }, []);
 
+  const scheduleClose = useCallback(
+    (delayMs: number) => {
+      clearCloseTimer();
+      closeTimerRef.current = setTimeout(() => {
+        closeTimerRef.current = null;
+        onClose();
+      }, delayMs);
+    },
+    [clearCloseTimer, onClose]
+  );
+
+  const syncedTrackIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const track of tracks) {
+      if (isSyncedLrc(track.lrcLyrics)) ids.add(track.id);
+    }
+    return ids;
+  }, [tracks]);
+
+  const fetchLibrary = useCallback(
+    async (search = '') => {
+      setLoadingLib(true);
+      try {
+        const qs = search.trim() ? `?q=${encodeURIComponent(search.trim())}` : '';
+        const res = await fetch(`/api/tracks${qs}`, { cache: 'no-store' });
+        if (res.ok) {
+          const data = (await res.json()) as { tracks: Track[] };
+          setTracks(data.tracks ?? []);
+        } else {
+          setErrorMsg(t.errors.NETWORK_ERROR);
+        }
+      } catch {
+        setErrorMsg(t.errors.NETWORK_ERROR);
+      } finally {
+        setLoadingLib(false);
+      }
+    },
+    [t.errors.NETWORK_ERROR]
+  );
+
   useEffect(() => {
     if (open) {
+      clearCloseTimer();
       setTab(initialTab);
       setErrorMsg(null);
       setUploadStatus(null);
@@ -115,8 +150,20 @@ export function AddMusicModal({
       setUploadProgress(0);
       setAddedIds(new Set());
       void fetchLibrary('');
+    } else {
+      clearCloseTimer();
     }
-  }, [open, initialTab, fetchLibrary]);
+    return clearCloseTimer;
+  }, [open, initialTab, fetchLibrary, clearCloseTimer]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isBusy) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, isBusy, onClose]);
 
   useEffect(() => {
     if (!open || tab !== 'library') return;
@@ -127,8 +174,6 @@ export function AddMusicModal({
   }, [query, tab, open, fetchLibrary]);
 
   if (!open) return null;
-
-  const isBusy = uploading || importing || ytmImportingId !== null;
 
   const uploadFiles = async (files: FileList | File[]) => {
     const list = Array.from(files);
@@ -199,7 +244,7 @@ export function AddMusicModal({
       setOverrideArtist('');
       setOverrideAlbum('');
       if (roomCode) {
-        setTimeout(() => onClose(), 1100);
+        scheduleClose(1100);
       }
     } catch (err) {
       const code = err instanceof Error ? err.message : 'UPLOAD_FAILED';
@@ -266,7 +311,7 @@ export function AddMusicModal({
       setLastUploadedTrack(data.track);
       setUploadStatus(t.uploadSuccess);
       if (roomCode && shouldPlayNow) {
-        setTimeout(() => onClose(), 800);
+        scheduleClose(800);
       }
     } catch {
       setErrorMsg(t.errors.NETWORK_ERROR);
@@ -307,7 +352,7 @@ export function AddMusicModal({
       setUrlTitle('');
       setUrlArtist('');
       if (roomCode) {
-        setTimeout(() => onClose(), 1100);
+        scheduleClose(1100);
       }
     } catch {
       setErrorMsg(t.errors.NETWORK_ERROR);
@@ -326,18 +371,24 @@ export function AddMusicModal({
   };
 
   const handleDeleteTrack = async (id: string) => {
+    setErrorMsg(null);
     try {
       const res = await fetch(`/api/tracks/${id}`, { method: 'DELETE' });
       if (res.ok) {
         setTracks((prev) => prev.filter((item) => item.id !== id));
+      } else {
+        setErrorMsg(t.errors.FORBIDDEN ?? t.errors.NETWORK_ERROR);
       }
     } catch {
-      // ignore
+      setErrorMsg(t.errors.NETWORK_ERROR);
     }
   };
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="add-music-title"
       className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--bg-scrim)] p-2 sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isBusy) onClose();
@@ -353,7 +404,7 @@ export function AddMusicModal({
       >
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between border-b border-[var(--hairline)] px-5 py-3.5">
-          <h3 className="text-base font-bold text-[var(--ink-primary)]">
+          <h3 id="add-music-title" className="text-base font-bold text-[var(--ink-primary)]">
             {t.addMusicBtn}
           </h3>
           <button
@@ -492,6 +543,7 @@ export function AddMusicModal({
                   value={overrideTitle}
                   onChange={(e) => setOverrideTitle(e.target.value)}
                   placeholder={t.trackTitleOptional}
+                  aria-label={t.trackTitleOptional}
                   className="h-11 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <input
@@ -499,6 +551,7 @@ export function AddMusicModal({
                   value={overrideArtist}
                   onChange={(e) => setOverrideArtist(e.target.value)}
                   placeholder={t.artistOptional}
+                  aria-label={t.artistOptional}
                   className="h-11 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <input
@@ -506,6 +559,7 @@ export function AddMusicModal({
                   value={overrideAlbum}
                   onChange={(e) => setOverrideAlbum(e.target.value)}
                   placeholder={t.albumOptional}
+                  aria-label={t.albumOptional}
                   className="h-11 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
@@ -537,6 +591,7 @@ export function AddMusicModal({
                     value={ytmQuery}
                     onChange={(e) => setYtmQuery(e.target.value)}
                     placeholder={t.ytmSearchPlaceholder}
+                    aria-label={t.ytmSearchPlaceholder}
                     className="h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] ps-10 pe-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                   />
                 </div>
@@ -661,6 +716,7 @@ export function AddMusicModal({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t.searchLibrary}
+                  aria-label={t.searchLibrary}
                   className="h-11 w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] ps-10 pe-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
@@ -680,7 +736,7 @@ export function AddMusicModal({
                 <div className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
                   {tracks.map((track) => {
                     const isAdded = addedIds.has(track.id);
-                    const hasSynced = isSyncedLrc(track.lrcLyrics);
+                    const hasSynced = syncedTrackIds.has(track.id);
                     return (
                       <div
                         key={track.id}
@@ -690,7 +746,7 @@ export function AddMusicModal({
                           {track.coverFile ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
-                              src={`/api/tracks/${track.id}/cover`}
+                              src={`/api/tracks/${track.id}/cover?v=${encodeURIComponent(track.coverFile)}`}
                               alt={track.title}
                               className="h-full w-full object-cover"
                             />
@@ -800,6 +856,7 @@ export function AddMusicModal({
                   value={urlTitle}
                   onChange={(e) => setUrlTitle(e.target.value)}
                   placeholder={t.trackTitleOptional}
+                  aria-label={t.trackTitleOptional}
                   className="h-11 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <input
@@ -807,6 +864,7 @@ export function AddMusicModal({
                   value={urlArtist}
                   onChange={(e) => setUrlArtist(e.target.value)}
                   placeholder={t.artistOptional}
+                  aria-label={t.artistOptional}
                   className="h-11 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
@@ -855,7 +913,7 @@ export function AddMusicModal({
                     {lastUploadedTrack.coverFile ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={`/api/tracks/${lastUploadedTrack.id}/cover`}
+                        src={`/api/tracks/${lastUploadedTrack.id}/cover?v=${encodeURIComponent(lastUploadedTrack.coverFile)}`}
                         alt={lastUploadedTrack.title}
                         className="h-full w-full object-cover"
                       />

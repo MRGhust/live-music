@@ -62,6 +62,7 @@ export async function POST(req: Request) {
       overrideLrc,
       roomCode,
       playNow,
+      req,
     });
 
     return NextResponse.json({ track }, { status: 201 });

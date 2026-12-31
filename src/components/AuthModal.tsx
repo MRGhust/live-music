@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n';
 import type { PublicUser } from '@/lib/types';
@@ -79,12 +79,12 @@ export function AuthCard({
       strength={20}
       frost={14}
       strong
-      className="animate-sheet-enter w-full max-w-md p-5 pb-safe sm:p-6"
+      className="animate-sheet-enter soft-scroll max-h-[92dvh] w-full max-w-md overflow-y-auto p-5 pb-safe sm:p-6"
     >
       {/* Start-aligned header — zero centered icon tile above heading */}
       <div className="mb-5 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-xl font-bold text-[var(--ink-primary)]">
+          <h2 id="auth-modal-title" className="text-xl font-bold text-[var(--ink-primary)]">
             {t.authRequiredTitle}
           </h2>
           <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-secondary)]">
@@ -105,7 +105,7 @@ export function AuthCard({
 
       {/* Liquid sliding mode switch */}
       <SlidingTabs
-        ariaLabel="Authentication mode"
+        ariaLabel={lang === 'fa' ? 'حالت ورود یا ثبت‌نام' : 'Authentication mode'}
         value={mode}
         onChange={(next) => {
           setMode(next);
@@ -258,9 +258,21 @@ export function AuthModal({
   onSuccess?: (user: PublicUser) => void;
   initialMode?: 'login' | 'register';
 }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-modal-title"
       className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--bg-scrim)] p-2 sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();

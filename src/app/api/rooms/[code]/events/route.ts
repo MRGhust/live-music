@@ -79,14 +79,26 @@ export async function GET(
 
       beaconTimer = setInterval(() => {
         const latestRoom = db.getRoomByCode(room.code);
-        if (!latestRoom) return;
+        if (!latestRoom) {
+          stopTimers();
+          if (cleanup) {
+            cleanup();
+            cleanup = null;
+          }
+          try {
+            controller.close();
+          } catch {
+            // already closed
+          }
+          return;
+        }
         const now = Date.now();
         const advanced = advanceTrackIfEnded(latestRoom, now);
         if (advanced) {
           const nextTrack = latestRoom.playback.currentTrackId
             ? db.getTrack(latestRoom.playback.currentTrackId)
             : null;
-          hub.sendToClient(controller, 'playback', {
+          hub.broadcast(room.code, 'playback', {
             playback: { ...latestRoom.playback },
             currentTrack: nextTrack,
             serverTime: now,

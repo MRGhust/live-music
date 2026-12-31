@@ -16,7 +16,7 @@ function extToImageMime(fileName: string): string {
 }
 
 export async function GET(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
@@ -30,13 +30,29 @@ export async function GET(
     return NextResponse.json({ error: 'NOT_FOUND' }, { status: 404 });
   }
 
+  const stat = fs.statSync(fullPath);
+  const etag = `"${track.coverFile}-${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+  const ifNoneMatch = req.headers.get('if-none-match');
+  const cacheControl = 'public, max-age=3600, must-revalidate';
+
+  if (ifNoneMatch && ifNoneMatch === etag) {
+    return new NextResponse(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        'Cache-Control': cacheControl,
+      },
+    });
+  }
+
   const buf = fs.readFileSync(fullPath);
   return new NextResponse(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), {
     status: 200,
     headers: {
       'Content-Type': extToImageMime(track.coverFile),
       'Content-Length': String(buf.length),
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      ETag: etag,
+      'Cache-Control': cacheControl,
     },
   });
 }

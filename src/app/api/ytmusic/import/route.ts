@@ -71,6 +71,7 @@ export async function POST(req: Request) {
       sourceUrl: `https://music.youtube.com/watch?v=${videoId}`,
       roomCode: body.roomCode,
       playNow: body.playNow,
+      req,
     });
 
     return NextResponse.json({ track }, { status: 201 });

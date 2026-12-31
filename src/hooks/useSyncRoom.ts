@@ -37,7 +37,7 @@ export interface UseSyncRoomResult {
   muted: boolean;
   reactions: FloatingReaction[];
   lastActionError: string | null;
-  audioRef: React.RefObject<HTMLAudioElement | null>;
+  audioRef: React.RefCallback<HTMLAudioElement>;
   setVolume: (v: number) => void;
   toggleMute: () => void;
   unlockAudio: () => Promise<void>;
@@ -102,10 +102,19 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
   const [muted, setMuted] = useState<boolean>(false);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const [lastActionError, setLastActionError] = useState<string | null>(null);
+  const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
 
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const audioRef = useCallback((node: HTMLAudioElement | null) => {
+    audioElRef.current = node;
+    setAudioEl(node);
+  }, []);
   const preloadAudioRef = useRef<HTMLAudioElement | null>(null);
   const snapshotRef = useRef<RoomSnapshot | null>(null);
+  const connectSseRef = useRef<(() => void) | null>(null);
+  const lastDriftMsRef = useRef<number>(0);
+  const reactionTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const resyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Monotonic performance.now()-based clock calibration refs
   const serverPerfOffsetRef = useRef<number>(0);
@@ -127,6 +136,13 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
   snapshotRef.current = snapshot;
   clockOffsetRef.current = clockOffsetMs;
 
+  const updateDriftMs = useCallback((nextMs: number, force = false) => {
+    if (force || Math.abs(nextMs - lastDriftMsRef.current) >= 12) {
+      lastDriftMsRef.current = nextMs;
+      setDriftMs(nextMs);
+    }
+  }, []);
+
   const getEstimatedServerNow = useCallback((): number => {
     if (clockCalibratedRef.current && typeof performance !== 'undefined') {
       return performance.now() + serverPerfOffsetRef.current;
@@ -134,15 +150,31 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
     return Date.now() + clockOffsetRef.current;
   }, []);
 
-  // Reset version guards when switching rooms
+  // Reset version guards and release preloaded audio when switching rooms or unmounting
   useEffect(() => {
     lastVersionRef.current = 0;
     lastSyncedVersionRef.current = 0;
+    activeTrackIdRef.current = null;
     pendingSeekVerifyRef.current = null;
     if (scheduledPlayTimerRef.current) {
       clearTimeout(scheduledPlayTimerRef.current);
       scheduledPlayTimerRef.current = null;
     }
+    return () => {
+      if (preloadAudioRef.current) {
+        preloadAudioRef.current.removeAttribute('src');
+        preloadAudioRef.current.load();
+        preloadAudioRef.current = null;
+      }
+      if (resyncTimerRef.current) {
+        clearTimeout(resyncTimerRef.current);
+        resyncTimerRef.current = null;
+      }
+      for (const timer of reactionTimersRef.current) {
+        clearTimeout(timer);
+      }
+      reactionTimersRef.current.clear();
+    };
   }, [normalizedCode]);
 
   // Load saved volume preference
@@ -163,7 +195,7 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
   }, []);
 
   const applyVolumeToEl = useCallback((vol: number, isMuted: boolean) => {
-    const el = audioRef.current;
+    const el = audioElRef.current;
     if (!el) return;
     el.volume = Math.max(0, Math.min(1, vol));
     el.muted = isMuted;
@@ -173,15 +205,16 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
     (v: number) => {
       const clamped = Math.max(0, Math.min(1, v));
       setVolumeState(clamped);
-      if (clamped > 0 && muted) setMuted(false);
-      applyVolumeToEl(clamped, clamped === 0);
+      const nextMuted = clamped === 0 ? true : false;
+      setMuted(nextMuted);
+      applyVolumeToEl(clamped, nextMuted);
       try {
         window.localStorage.setItem('livemusic_volume', String(clamped));
       } catch {
         // ignore
       }
     },
-    [applyVolumeToEl, muted]
+    [applyVolumeToEl]
   );
 
   const toggleMute = useCallback(() => {
@@ -238,7 +271,7 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
     return computeTargetPosition(
       snap.playback,
       getEstimatedServerNow(),
-      snap.currentTrack?.duration || audioRef.current?.duration || undefined
+      snap.currentTrack?.duration || audioElRef.current?.duration || undefined
     );
   }, [getEstimatedServerNow]);
 
@@ -267,7 +300,7 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
   // Reconcile HTML5 audio element with authoritative playback state
   const syncAudioNow = useCallback(
     async (hardSeekThreshold = 0.45, forceExplicit = false) => {
-      const el = audioRef.current;
+      const el = audioElRef.current;
       const snap = snapshotRef.current;
       if (!el || !snap) return;
 
@@ -284,14 +317,14 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
           setCurrentTimeSec(0);
           setAudioDurationSec(0);
           setBufferedPct(0);
-          setDriftMs(0);
+          updateDriftMs(0, true);
         }
         return;
       }
 
-      const isVersionTransition =
-        forceExplicit || playback.version !== lastSyncedVersionRef.current;
-      if (isVersionTransition) {
+      const versionChanged = playback.version !== lastSyncedVersionRef.current;
+      const isVersionTransition = forceExplicit || versionChanged;
+      if (versionChanged) {
         clearScheduledPlay();
         lastSyncedVersionRef.current = playback.version;
       }
@@ -345,13 +378,14 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
           }
         }
         setCurrentTimeSec(anchorPos);
-        setDriftMs(0);
+        updateDriftMs(0, true);
         pendingSeekVerifyRef.current = { version: playback.version, attempts: 0 };
-        clearScheduledPlay();
-        scheduledPlayTimerRef.current = setTimeout(() => {
-          scheduledPlayTimerRef.current = null;
-          void syncAudioNow(0.08, true);
-        }, Math.max(5, Math.round(msUntilAnchor)));
+        if (!scheduledPlayTimerRef.current) {
+          scheduledPlayTimerRef.current = setTimeout(() => {
+            scheduledPlayTimerRef.current = null;
+            void syncAudioNow(0.08, true);
+          }, Math.max(5, Math.round(msUntilAnchor)));
+        }
         return;
       }
 
@@ -360,7 +394,7 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
       if (playback.isPlaying) {
         const drift = targetPos - (el.currentTime || 0);
         const absDrift = Math.abs(drift);
-        setDriftMs(Math.round(drift * 1000));
+        updateDriftMs(Math.round(drift * 1000));
 
         const nowPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
         const cooldownElapsed = nowPerf - lastHardSeekAtRef.current > 1200;
@@ -413,23 +447,29 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
             // ignore
           }
         }
-        setCurrentTimeSec(targetPos);
-        setDriftMs(0);
+        setCurrentTimeSec((prev) => (Math.abs(prev - targetPos) >= 0.05 ? targetPos : prev));
+        updateDriftMs(0, true);
       }
     },
-    [clearScheduledPlay, getEstimatedServerNow]
+    [clearScheduledPlay, getEstimatedServerNow, updateDriftMs]
   );
 
   const unlockAudio = useCallback(async () => {
-    const el = audioRef.current;
+    const el = audioElRef.current;
     if (!el) return;
     applyVolumeToEl(volume, muted);
     setNeedsAudioUnlock(false);
     await syncAudioNow(0.1, true);
-    try {
-      await el.play();
-    } catch {
-      // ignore if nothing loaded
+    if (
+      snapshotRef.current?.playback.isPlaying &&
+      !scheduledPlayTimerRef.current &&
+      el.paused
+    ) {
+      try {
+        await el.play();
+      } catch {
+        // ignore if nothing loaded
+      }
     }
   }, [applyVolumeToEl, muted, syncAudioNow, volume]);
 
@@ -439,7 +479,11 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
       await calibrateClock();
       await syncAudioNow(0.08, true);
     } finally {
-      setTimeout(() => setResyncing(false), 300);
+      if (resyncTimerRef.current) clearTimeout(resyncTimerRef.current);
+      resyncTimerRef.current = setTimeout(() => {
+        resyncTimerRef.current = null;
+        setResyncing(false);
+      }, 300);
     }
   }, [calibrateClock, syncAudioNow]);
 
@@ -489,12 +533,12 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
     }
   }, [snapshot?.playback.currentTrackId, snapshot?.queue]);
 
-  // Tight 250ms drift loop + smooth 80ms UI progress & buffered-range updater
+  // Tight 250ms drift loop + delta-guarded 150ms UI progress & buffered-range updater
   useEffect(() => {
     if (!enabled) return;
     const driftInterval = setInterval(() => {
       const snap = snapshotRef.current;
-      const el = audioRef.current;
+      const el = audioElRef.current;
       if (!snap || !el) return;
       if (snap.playback.isPlaying && !scheduledPlayTimerRef.current) {
         if (!el.paused) {
@@ -505,7 +549,7 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
 
     const uiInterval = setInterval(() => {
       const snap = snapshotRef.current;
-      const el = audioRef.current;
+      const el = audioElRef.current;
       if (!snap) return;
       if (el && snap.playback.currentTrackId) {
         const dur =
@@ -513,7 +557,7 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
             ? el.duration
             : snap.currentTrack?.duration || 0;
         if (dur > 0) {
-          setAudioDurationSec(dur);
+          setAudioDurationSec((prev) => (Math.abs(prev - dur) >= 0.1 ? dur : prev));
           if (el.buffered && el.buffered.length > 0) {
             const ct = el.currentTime || 0;
             let maxEnd = 0;
@@ -523,21 +567,20 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
               }
             }
             if (maxEnd === 0) maxEnd = el.buffered.end(el.buffered.length - 1);
-            setBufferedPct(Math.max(0, Math.min(100, (maxEnd / dur) * 100)));
+            const nextBuf = Math.max(0, Math.min(100, (maxEnd / dur) * 100));
+            setBufferedPct((prev) => (Math.abs(prev - nextBuf) >= 0.5 ? nextBuf : prev));
           }
         }
-        if (!el.paused && el.readyState >= 1) {
-          setCurrentTimeSec(el.currentTime);
-        } else {
-          setCurrentTimeSec(
-            computeTargetPosition(snap.playback, getEstimatedServerNow(), dur || undefined)
-          );
-        }
+        const nextTime =
+          !el.paused && el.readyState >= 1
+            ? el.currentTime
+            : computeTargetPosition(snap.playback, getEstimatedServerNow(), dur || undefined);
+        setCurrentTimeSec((prev) => (Math.abs(prev - nextTime) >= 0.08 ? nextTime : prev));
       } else {
-        setCurrentTimeSec(0);
-        setBufferedPct(0);
+        setCurrentTimeSec((prev) => (prev === 0 ? prev : 0));
+        setBufferedPct((prev) => (prev === 0 ? prev : 0));
       }
-    }, 80);
+    }, 150);
 
     return () => {
       clearInterval(driftInterval);
@@ -545,11 +588,12 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
     };
   }, [enabled, syncAudioNow, getEstimatedServerNow]);
 
-  // Sync audio element whenever authoritative playback state changes
+  // Sync audio element whenever authoritative playback state changes or audio element mounts
   useEffect(() => {
-    if (!snapshot) return;
+    if (!snapshot || !audioEl) return;
     void syncAudioNow(0.12, true);
   }, [
+    audioEl,
     snapshot?.playback.currentTrackId,
     snapshot?.playback.isPlaying,
     snapshot?.playback.anchorPositionSec,
@@ -561,8 +605,9 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
 
   // Keep volume applied to audio element
   useEffect(() => {
+    if (!audioEl) return;
     applyVolumeToEl(volume, muted);
-  }, [volume, muted, applyVolumeToEl]);
+  }, [audioEl, volume, muted, applyVolumeToEl]);
 
   const dispatchAction = useCallback(
     async (
@@ -602,7 +647,7 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
 
   // Wire audio element events including post-seek / post-buffer re-lock verification
   useEffect(() => {
-    const el = audioRef.current;
+    const el = audioEl;
     if (!el) return;
 
     const verifyPostSeekLock = () => {
@@ -685,7 +730,7 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
       el.removeEventListener('canplay', onCanPlay);
       el.removeEventListener('ended', onEnded);
     };
-  }, [dispatchAction, syncAudioNow, getEstimatedServerNow, enabled]);
+  }, [audioEl, dispatchAction, syncAudioNow, getEstimatedServerNow, enabled]);
 
   const fetchSnapshotHttp = useCallback(
     async (suppliedPasscode?: string) => {
@@ -735,7 +780,11 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
     async (passcode: string): Promise<boolean> => {
       passcodeRef.current = passcode;
       await calibrateClock();
-      return fetchSnapshotHttp(passcode);
+      const ok = await fetchSnapshotHttp(passcode);
+      if (ok) {
+        connectSseRef.current?.();
+      }
+      return ok;
     },
     [calibrateClock, fetchSnapshotHttp]
   );
@@ -747,9 +796,11 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
       driftX: Math.round((Math.random() - 0.5) * 90),
     };
     setReactions((prev) => [...prev.slice(-24), floating]);
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      reactionTimersRef.current.delete(timer);
       setReactions((prev) => prev.filter((item) => item.id !== floating.id));
     }, 2500);
+    reactionTimersRef.current.add(timer);
   }, []);
 
   // Connect to SSE stream with automatic reconnect + fallback polling
@@ -764,6 +815,14 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
 
     const connectSse = () => {
       if (cancelled) return;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (es) {
+        es.close();
+        es = null;
+      }
       const qs = passcodeRef.current
         ? `?passcode=${encodeURIComponent(passcodeRef.current)}`
         : '';
@@ -937,6 +996,8 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
       };
     };
 
+    connectSseRef.current = connectSse;
+
     const boot = async () => {
       setLoading(true);
       setSyncStatus('syncing');
@@ -960,6 +1021,7 @@ export function useSyncRoom(roomCode: string, enabled: boolean): UseSyncRoomResu
 
     return () => {
       cancelled = true;
+      connectSseRef.current = null;
       clearScheduledPlay();
       if (retryTimer) clearTimeout(retryTimer);
       if (pollTimer) clearInterval(pollTimer);

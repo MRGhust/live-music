@@ -51,6 +51,7 @@ export function LobbyView() {
   const [authOpen, setAuthOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [addMusicOpen, setAddMusicOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const loadRooms = useCallback(async () => {
     try {
@@ -127,13 +128,16 @@ export function LobbyView() {
   };
 
   const handleDeleteTrack = async (id: string) => {
+    setDeleteError(null);
     try {
       const res = await fetch(`/api/tracks/${id}`, { method: 'DELETE' });
       if (res.ok) {
         setTracks((prev) => prev.filter((item) => item.id !== id));
+      } else {
+        setDeleteError(t.errors.FORBIDDEN ?? t.errors.NETWORK_ERROR);
       }
     } catch {
-      // ignore
+      setDeleteError(t.errors.NETWORK_ERROR);
     }
   };
 
@@ -290,7 +294,7 @@ export function LobbyView() {
                     {room.currentTrack?.coverFile ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={`/api/tracks/${room.currentTrack.id}/cover`}
+                        src={`/api/tracks/${room.currentTrack.id}/cover?v=${encodeURIComponent(room.currentTrack.coverFile)}`}
                         alt={room.currentTrack.title}
                         className="h-full w-full object-cover"
                       />
@@ -328,9 +332,14 @@ export function LobbyView() {
                       )}
                     </div>
                     <p className="mt-0.5 truncate text-[13px] text-[var(--ink-secondary)]">
-                      {room.currentTrack
-                        ? `${room.currentTrack.title} — ${room.currentTrack.artist}`
-                        : room.description || `${t.hostLabel}: ${room.hostName} · ${room.queueCount} ${t.tracksInQueue}`}
+                      {room.currentTrack ? (
+                        <>
+                          <bdi>{room.currentTrack.title}</bdi> — <bdi>{room.currentTrack.artist}</bdi>
+                        </>
+                      ) : (
+                        room.description ||
+                        `${t.hostLabel}: ${room.hostName} · ${room.queueCount} ${t.tracksInQueue}`
+                      )}
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[var(--ink-tertiary)] sm:hidden">
                       <span className="inline-flex items-center gap-1.5 tabular-nums">
@@ -416,6 +425,7 @@ export function LobbyView() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t.searchLibrary}
+                  aria-label={t.searchLibrary}
                   className="h-11 w-full rounded-full border border-[var(--hairline)] bg-[var(--bg-subtle)] ps-10 pe-4 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
@@ -429,6 +439,22 @@ export function LobbyView() {
               </button>
             </div>
           </div>
+
+          {deleteError && (
+            <div
+              role="alert"
+              className="mb-4 flex items-center justify-between gap-2 rounded-[12px] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent)]"
+            >
+              <span>{deleteError}</span>
+              <button
+                type="button"
+                onClick={() => setDeleteError(null)}
+                className="pressable rounded-full px-2 py-1 text-xs font-semibold hover:bg-[var(--bg-hover)]"
+              >
+                {t.cancel}
+              </button>
+            </div>
+          )}
 
           {loadingTracks ? (
             <div className="grid grid-cols-1 gap-x-8 border-t border-[var(--hairline)] lg:grid-cols-2">
@@ -487,7 +513,7 @@ export function LobbyView() {
                       {track.coverFile ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
-                          src={`/api/tracks/${track.id}/cover`}
+                          src={`/api/tracks/${track.id}/cover?v=${encodeURIComponent(track.coverFile)}`}
                           alt={track.title}
                           className="h-full w-full object-cover"
                         />
